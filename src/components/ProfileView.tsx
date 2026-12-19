@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { ChangeEvent, FormEvent } from 'react';
+import type { ChangeEvent, FormEvent, MouseEvent } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { Calendar, Check, Copy, Pencil, Plus, Tag, Trash2, X } from 'lucide-react';
+import { Calendar, Check, Copy, Pencil, Plus, Trash2, X } from 'lucide-react';
 import {
   deleteRating,
   getCategoryLabel,
@@ -218,6 +218,7 @@ const ProfileView = ({
   const usernameId = useId();
   const bioId = useId();
   const customTagId = useId();
+  const editModalTitleId = useId();
   const historySortId = useId();
 
   const [profile, setProfile] = useState<ProfileRecord | null>(null);
@@ -229,16 +230,12 @@ const ProfileView = ({
   const [editing, setEditing] = useState(false);
   const [draftUsername, setDraftUsername] = useState('');
   const [draftBio, setDraftBio] = useState('');
-  const [savingProfile, setSavingProfile] = useState(false);
-  const [profileError, setProfileError] = useState<string | null>(null);
-  const [profileSaved, setProfileSaved] = useState(false);
-
-  const [editingTags, setEditingTags] = useState(false);
   const [draftTags, setDraftTags] = useState<ProfileTag[]>([]);
   const [activeTagType, setActiveTagType] = useState<ProfileTagType>('alcohol');
   const [customTagInput, setCustomTagInput] = useState('');
-  const [savingTags, setSavingTags] = useState(false);
-  const [tagsError, setTagsError] = useState<string | null>(null);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileSaved, setProfileSaved] = useState(false);
 
   const [weeksRange, setWeeksRange] = useState<HeatmapWeeks>(26);
   const [historyCategory, setHistoryCategory] = useState<DrinkCategoryFilter>('all');
@@ -290,18 +287,79 @@ const ProfileView = ({
     [profile?.bio],
   );
 
+  useEffect(() => {
+    if (!editing) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !savingProfile) {
+        setEditing(false);
+        setProfileError(null);
+        setCustomTagInput('');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editing, savingProfile]);
+
   const openEdit = () => {
     setDraftUsername(profile?.username ?? '');
     setDraftBio(bioText);
+    setDraftTags(profileTags);
+    setCustomTagInput('');
     setProfileError(null);
     setProfileSaved(false);
-    setEditingTags(false);
     setEditing(true);
   };
 
   const cancelEdit = () => {
+    if (savingProfile) return;
     setEditing(false);
     setProfileError(null);
+    setCustomTagInput('');
+  };
+
+  const handleEditBackdropClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.target === event.currentTarget) {
+      cancelEdit();
+    }
+  };
+
+  const toggleDraftTag = (type: ProfileTagType, label: string) => {
+    const clean = label.trim().slice(0, 32);
+    if (!clean) return;
+    const candidate: ProfileTag = { type, label: clean };
+    const key = getTagKey(candidate);
+
+    setProfileError(null);
+    setDraftTags((prev) => {
+      if (prev.some((t) => getTagKey(t) === key)) {
+        return prev.filter((t) => getTagKey(t) !== key);
+      }
+      if (prev.length >= MAX_PROFILE_TAGS) {
+        setProfileError(`Możesz wybrać maksymalnie ${MAX_PROFILE_TAGS} tagów.`);
+        return prev;
+      }
+      return [...prev, candidate];
+    });
+  };
+
+  const handleAddCustomTag = () => {
+    const clean = customTagInput.trim().slice(0, 32);
+    if (!clean) return;
+    const candidate: ProfileTag = { type: activeTagType, label: clean };
+    const key = getTagKey(candidate);
+
+    if (draftTags.some((t) => getTagKey(t) === key)) {
+      setCustomTagInput('');
+      return;
+    }
+    if (draftTags.length >= MAX_PROFILE_TAGS) {
+      setProfileError(`Możesz wybrać maksymalnie ${MAX_PROFILE_TAGS} tagów.`);
+      return;
+    }
+
+    setProfileError(null);
+    setDraftTags((prev) => [...prev, candidate]);
+    setCustomTagInput('');
   };
 
   const handleSaveProfile = async (event: FormEvent<HTMLFormElement>) => {
@@ -318,12 +376,13 @@ const ProfileView = ({
     try {
       const updated = await updateUserProfile(user.id, {
         username: draftUsername,
-        bio: serializeProfileBio(draftBio, profileTags),
+        bio: serializeProfileBio(draftBio, draftTags),
         avatar_url: profile?.avatar_url ?? null,
       });
       setProfile(updated);
       onProfileUpdated?.(updated);
       setEditing(false);
+      setCustomTagInput('');
       setProfileSaved(true);
     } catch (err) {
       setProfileError(
@@ -331,83 +390,6 @@ const ProfileView = ({
       );
     } finally {
       setSavingProfile(false);
-    }
-  };
-
-  const openTagsEditor = () => {
-    setDraftTags(profileTags);
-    setCustomTagInput('');
-    setTagsError(null);
-    setProfileSaved(false);
-    setEditing(false);
-    setEditingTags(true);
-  };
-
-  const cancelTagsEditor = () => {
-    setEditingTags(false);
-    setTagsError(null);
-    setCustomTagInput('');
-  };
-
-  const toggleDraftTag = (type: ProfileTagType, label: string) => {
-    const clean = label.trim().slice(0, 32);
-    if (!clean) return;
-    const candidate: ProfileTag = { type, label: clean };
-    const key = getTagKey(candidate);
-
-    setTagsError(null);
-    setDraftTags((prev) => {
-      if (prev.some((t) => getTagKey(t) === key)) {
-        return prev.filter((t) => getTagKey(t) !== key);
-      }
-      if (prev.length >= MAX_PROFILE_TAGS) {
-        setTagsError(`Możesz wybrać maksymalnie ${MAX_PROFILE_TAGS} tagów.`);
-        return prev;
-      }
-      return [...prev, candidate];
-    });
-  };
-
-  const handleAddCustomTag = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const clean = customTagInput.trim().slice(0, 32);
-    if (!clean) return;
-    const candidate: ProfileTag = { type: activeTagType, label: clean };
-    const key = getTagKey(candidate);
-
-    if (draftTags.some((t) => getTagKey(t) === key)) {
-      setCustomTagInput('');
-      return;
-    }
-    if (draftTags.length >= MAX_PROFILE_TAGS) {
-      setTagsError(`Możesz wybrać maksymalnie ${MAX_PROFILE_TAGS} tagów.`);
-      return;
-    }
-
-    setTagsError(null);
-    setDraftTags((prev) => [...prev, candidate]);
-    setCustomTagInput('');
-  };
-
-  const handleSaveTags = async () => {
-    setTagsError(null);
-    setSavingTags(true);
-    try {
-      const updated = await updateUserProfile(user.id, {
-        username: profile?.username || 'Degustator',
-        bio: serializeProfileBio(bioText, draftTags),
-        avatar_url: profile?.avatar_url ?? null,
-      });
-      setProfile(updated);
-      onProfileUpdated?.(updated);
-      setEditingTags(false);
-      setProfileSaved(true);
-    } catch (err) {
-      setTagsError(
-        err instanceof Error ? err.message : 'Nie udało się zapisać tagów.',
-      );
-    } finally {
-      setSavingTags(false);
     }
   };
 
@@ -585,266 +567,54 @@ const ProfileView = ({
             )}
           </div>
 
-          {!editing && !editingTags && (
-            <div className="pv-profile__actions">
-              <button
-                type="button"
-                className="pv-btn pv-btn--secondary"
-                onClick={openTagsEditor}
-              >
-                <Tag size={15} aria-hidden="true" />
-                <span>{profileTags.length > 0 ? 'Edytuj tagi' : 'Dodaj tagi'}</span>
-              </button>
-              <button
-                type="button"
-                className="pv-btn pv-btn--secondary"
-                onClick={openEdit}
-              >
-                <Pencil size={15} aria-hidden="true" />
-                <span>Edytuj profil</span>
-              </button>
-            </div>
-          )}
+          <button
+            type="button"
+            className="pv-btn pv-btn--secondary"
+            onClick={openEdit}
+          >
+            <Pencil size={15} aria-hidden="true" />
+            <span>Edytuj profil</span>
+          </button>
         </div>
 
         {/* --- Kolorowe tagi upodobań ---------------------------------------- */}
-        {!editingTags && (
-          <div className="pv-taste-tags">
-            {profileTags.length > 0 ? (
-              <>
-                <ul className="pv-taste-tags__list" aria-label="Upodobania smakowe">
-                  {profileTags.map((tag) => (
-                    <li
-                      key={getTagKey(tag)}
-                      className={`pv-taste-tag pv-taste-tag--${tag.type}`}
-                    >
-                      <span className="pv-taste-tag__dot" aria-hidden="true" />
-                      <span>{tag.label}</span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="pv-taste-legend" aria-hidden="true">
-                  {PROFILE_TAG_CATEGORIES.map((cat) => (
-                    <span key={cat.type} className="pv-taste-legend__item">
-                      <span
-                        className={`pv-taste-legend__dot pv-taste-legend__dot--${cat.type}`}
-                      />
-                      <span>{cat.label}</span>
-                    </span>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <p className="pv-taste-tags__empty">
-                Brak tagów upodobań — kliknij „Dodaj tagi”, aby pokazać jakie alkohole,
-                smaki i nuty lubisz najbardziej.
-              </p>
-            )}
-          </div>
-        )}
-
-        {editingTags && (
-          <div className="pv-tags-editor">
-            <div className="pv-tags-editor__head">
-              <div>
-                <h2 className="pv-tags-editor__title">Tagi upodobań</h2>
-                <p className="pv-tags-editor__sub">
-                  Wybierz gotowe propozycje lub dopisz własne ({draftTags.length} /{' '}
-                  {MAX_PROFILE_TAGS}). Każdy typ ma własny kolor.
-                </p>
-              </div>
-            </div>
-
-            {draftTags.length > 0 && (
-              <ul className="pv-taste-tags__list" aria-label="Wybrane tagi">
-                {draftTags.map((tag) => (
-                  <li key={getTagKey(tag)}>
-                    <button
-                      type="button"
-                      className={`pv-taste-tag pv-taste-tag--${tag.type} pv-taste-tag--removable`}
-                      onClick={() => toggleDraftTag(tag.type, tag.label)}
-                      aria-label={`Usuń tag: ${tag.label}`}
-                    >
-                      <span className="pv-taste-tag__dot" aria-hidden="true" />
-                      <span>{tag.label}</span>
-                      <X size={12} aria-hidden="true" />
-                    </button>
+        <div className="pv-taste-tags">
+          {profileTags.length > 0 ? (
+            <>
+              <ul className="pv-taste-tags__list" aria-label="Upodobania smakowe">
+                {profileTags.map((tag) => (
+                  <li
+                    key={getTagKey(tag)}
+                    className={`pv-taste-tag pv-taste-tag--${tag.type}`}
+                  >
+                    <span className="pv-taste-tag__dot" aria-hidden="true" />
+                    <span>{tag.label}</span>
                   </li>
                 ))}
               </ul>
-            )}
-
-            <div className="pv-tag-cats" role="tablist" aria-label="Kategoria tagów">
-              {PROFILE_TAG_CATEGORIES.map((cat) => {
-                const isActive = activeTagType === cat.type;
-                return (
-                  <button
-                    key={cat.type}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    className={`pv-tag-cat pv-tag-cat--${cat.type}${
-                      isActive ? ' is-active' : ''
-                    }`}
-                    onClick={() => setActiveTagType(cat.type)}
-                  >
+              <div className="pv-taste-legend" aria-hidden="true">
+                {PROFILE_TAG_CATEGORIES.map((cat) => (
+                  <span key={cat.type} className="pv-taste-legend__item">
                     <span
                       className={`pv-taste-legend__dot pv-taste-legend__dot--${cat.type}`}
-                      aria-hidden="true"
                     />
                     <span>{cat.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+                  </span>
+                ))}
+              </div>
+            </>
+          ) : (
+            <p className="pv-taste-tags__empty">
+              Brak tagów upodobań — kliknij „Edytuj profil”, aby dodać ulubione
+              alkohole, smaki i nuty.
+            </p>
+          )}
+        </div>
 
-            <ul className="pv-tag-presets" aria-label={`Propozycje: ${activeTagCategory.label}`}>
-              {activeTagCategory.presets.map((preset) => {
-                const selected = draftTagKeys.has(
-                  getTagKey({ type: activeTagType, label: preset }),
-                );
-                return (
-                  <li key={preset}>
-                    <button
-                      type="button"
-                      className={`pv-preset-btn pv-preset-btn--${activeTagType}${
-                        selected ? ' is-selected' : ''
-                      }`}
-                      aria-pressed={selected}
-                      onClick={() => toggleDraftTag(activeTagType, preset)}
-                    >
-                      {selected && <Check size={12} aria-hidden="true" />}
-                      <span>{preset}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-
-            <form className="pv-custom-tag-form" onSubmit={handleAddCustomTag}>
-              <label htmlFor={customTagId} className="pv-sr-only">
-                Dodaj własny tag w kategorii {activeTagCategory.label}
-              </label>
-              <input
-                id={customTagId}
-                type="text"
-                className="pv-input pv-custom-tag-input"
-                maxLength={32}
-                placeholder={`Własny tag (${activeTagCategory.placeholder})`}
-                value={customTagInput}
-                onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                  setCustomTagInput(e.target.value)
-                }
-                disabled={savingTags}
-              />
-              <button
-                type="submit"
-                className="pv-btn pv-btn--secondary"
-                disabled={savingTags || !customTagInput.trim()}
-              >
-                <Plus size={15} aria-hidden="true" />
-                <span>Dodaj</span>
-              </button>
-            </form>
-
-            {tagsError && (
-              <p className="pv-banner pv-banner--error" role="alert">
-                {tagsError}
-              </p>
-            )}
-
-            <div className="pv-edit-actions">
-              <button
-                type="button"
-                className="pv-btn pv-btn--secondary"
-                onClick={cancelTagsEditor}
-                disabled={savingTags}
-              >
-                <X size={15} aria-hidden="true" />
-                <span>Anuluj</span>
-              </button>
-              <button
-                type="button"
-                className="pv-btn pv-btn--primary"
-                onClick={() => void handleSaveTags()}
-                disabled={savingTags}
-              >
-                {savingTags ? 'Zapisywanie…' : 'Zapisz tagi'}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {profileSaved && !editing && !editingTags && (
+        {profileSaved && !editing && (
           <p className="pv-banner pv-banner--success" role="status">
             Zapisano zmiany w profilu.
           </p>
-        )}
-
-        {editing && (
-          <form className="pv-edit-form" onSubmit={handleSaveProfile} noValidate>
-            <div className="pv-field">
-              <label htmlFor={usernameId} className="pv-field__label">
-                Nazwa użytkownika (nick)
-              </label>
-              <input
-                id={usernameId}
-                type="text"
-                className="pv-input"
-                maxLength={40}
-                value={draftUsername}
-                onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                  setDraftUsername(e.target.value)
-                }
-                disabled={savingProfile}
-                required
-              />
-            </div>
-
-            <div className="pv-field">
-              <label htmlFor={bioId} className="pv-field__label">
-                Krótki opis (bio)
-              </label>
-              <textarea
-                id={bioId}
-                className="pv-textarea"
-                rows={3}
-                maxLength={240}
-                placeholder="np. Fan torfowej whisky z Islay i klasycznych pilsów."
-                value={draftBio}
-                onChange={(e: ChangeEvent<HTMLTextAreaElement>) =>
-                  setDraftBio(e.target.value)
-                }
-                disabled={savingProfile}
-              />
-              <span className="pv-field__counter">{draftBio.length} / 240</span>
-            </div>
-
-            {profileError && (
-              <p className="pv-banner pv-banner--error" role="alert">
-                {profileError}
-              </p>
-            )}
-
-            <div className="pv-edit-actions">
-              <button
-                type="button"
-                className="pv-btn pv-btn--secondary"
-                onClick={cancelEdit}
-                disabled={savingProfile}
-              >
-                <X size={15} aria-hidden="true" />
-                <span>Anuluj</span>
-              </button>
-              <button
-                type="submit"
-                className="pv-btn pv-btn--primary"
-                disabled={savingProfile}
-              >
-                {savingProfile ? 'Zapisywanie…' : 'Zapisz profil'}
-              </button>
-            </div>
-          </form>
         )}
 
         <div className="pv-stats">
@@ -1223,6 +993,214 @@ const ProfileView = ({
         onConfirm={() => void confirmDeleteRating()}
         onCancel={() => setPendingDeleteRating(null)}
       />
+
+      {/* --- Modal: Edycja profilu i tagów upodobań -------------------------- */}
+      {editing && (
+        <div className="pv-backdrop" onClick={handleEditBackdropClick}>
+          <div
+            className="pv-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={editModalTitleId}
+          >
+            <header className="pv-dialog__head">
+              <div>
+                <h2 id={editModalTitleId} className="pv-dialog__title">
+                  Edytuj profil
+                </h2>
+                <p className="pv-dialog__sub">
+                  Zmień nick, opis oraz wybierz kolorowe tagi swoich upodobań.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="pv-dialog__close"
+                onClick={cancelEdit}
+                disabled={savingProfile}
+                aria-label="Zamknij okno edycji"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </header>
+
+            <form className="pv-modal-form" onSubmit={handleSaveProfile} noValidate>
+              <div className="pv-field">
+                <label htmlFor={usernameId} className="pv-field__label">
+                  Nazwa użytkownika (nick)
+                </label>
+                <input
+                  id={usernameId}
+                  type="text"
+                  className="pv-input"
+                  maxLength={40}
+                  value={draftUsername}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                    setDraftUsername(e.target.value)
+                  }
+                  disabled={savingProfile}
+                  required
+                />
+              </div>
+
+              <div className="pv-field">
+                <label htmlFor={bioId} className="pv-field__label">
+                  Krótki opis (bio)
+                </label>
+                <textarea
+                  id={bioId}
+                  className="pv-textarea"
+                  rows={3}
+                  maxLength={240}
+                  placeholder="np. Fan szkockiej whisky z Islay i klasycznych pilsów."
+                  value={draftBio}
+                  onChange={(e: ChangeEvent<HTMLTextAreaElement>) =>
+                    setDraftBio(e.target.value)
+                  }
+                  disabled={savingProfile}
+                />
+                <span className="pv-field__counter">{draftBio.length} / 240</span>
+              </div>
+
+              <div className="pv-tags-editor">
+                <div>
+                  <h3 className="pv-tags-editor__title">Tagi upodobań</h3>
+                  <p className="pv-tags-editor__sub">
+                    Wybrano {draftTags.length} / {MAX_PROFILE_TAGS}. Każdy typ ma
+                    własny kolor.
+                  </p>
+                </div>
+
+                {draftTags.length > 0 && (
+                  <ul className="pv-taste-tags__list" aria-label="Wybrane tagi">
+                    {draftTags.map((tag) => (
+                      <li key={getTagKey(tag)}>
+                        <button
+                          type="button"
+                          className={`pv-taste-tag pv-taste-tag--${tag.type} pv-taste-tag--removable`}
+                          onClick={() => toggleDraftTag(tag.type, tag.label)}
+                          aria-label={`Usuń tag: ${tag.label}`}
+                        >
+                          <span className="pv-taste-tag__dot" aria-hidden="true" />
+                          <span>{tag.label}</span>
+                          <X size={12} aria-hidden="true" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <div className="pv-tag-cats" role="tablist" aria-label="Kategoria tagów">
+                  {PROFILE_TAG_CATEGORIES.map((cat) => {
+                    const isActive = activeTagType === cat.type;
+                    return (
+                      <button
+                        key={cat.type}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        className={`pv-tag-cat pv-tag-cat--${cat.type}${
+                          isActive ? ' is-active' : ''
+                        }`}
+                        onClick={() => setActiveTagType(cat.type)}
+                      >
+                        <span
+                          className={`pv-taste-legend__dot pv-taste-legend__dot--${cat.type}`}
+                          aria-hidden="true"
+                        />
+                        <span>{cat.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <ul
+                  className="pv-tag-presets"
+                  aria-label={`Propozycje: ${activeTagCategory.label}`}
+                >
+                  {activeTagCategory.presets.map((preset) => {
+                    const selected = draftTagKeys.has(
+                      getTagKey({ type: activeTagType, label: preset }),
+                    );
+                    return (
+                      <li key={preset}>
+                        <button
+                          type="button"
+                          className={`pv-preset-btn pv-preset-btn--${activeTagType}${
+                            selected ? ' is-selected' : ''
+                          }`}
+                          aria-pressed={selected}
+                          onClick={() => toggleDraftTag(activeTagType, preset)}
+                        >
+                          {selected && <Check size={12} aria-hidden="true" />}
+                          <span>{preset}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                <div className="pv-custom-tag-form">
+                  <label htmlFor={customTagId} className="pv-sr-only">
+                    Dodaj własny tag w kategorii {activeTagCategory.label}
+                  </label>
+                  <input
+                    id={customTagId}
+                    type="text"
+                    className="pv-input pv-custom-tag-input"
+                    maxLength={32}
+                    placeholder={`Własny tag (${activeTagCategory.placeholder})`}
+                    value={customTagInput}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                      setCustomTagInput(e.target.value)
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddCustomTag();
+                      }
+                    }}
+                    disabled={savingProfile}
+                  />
+                  <button
+                    type="button"
+                    className="pv-btn pv-btn--secondary"
+                    onClick={handleAddCustomTag}
+                    disabled={savingProfile || !customTagInput.trim()}
+                  >
+                    <Plus size={15} aria-hidden="true" />
+                    <span>Dodaj</span>
+                  </button>
+                </div>
+              </div>
+
+              {profileError && (
+                <p className="pv-banner pv-banner--error" role="alert">
+                  {profileError}
+                </p>
+              )}
+
+              <footer className="pv-edit-actions">
+                <button
+                  type="button"
+                  className="pv-btn pv-btn--secondary"
+                  onClick={cancelEdit}
+                  disabled={savingProfile}
+                >
+                  <X size={15} aria-hidden="true" />
+                  <span>Anuluj</span>
+                </button>
+                <button
+                  type="submit"
+                  className="pv-btn pv-btn--primary"
+                  disabled={savingProfile}
+                >
+                  {savingProfile ? 'Zapisywanie…' : 'Zapisz profil'}
+                </button>
+              </footer>
+            </form>
+          </div>
+        </div>
+      )}
     </section>
   );
 };

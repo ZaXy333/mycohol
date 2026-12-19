@@ -189,6 +189,7 @@ export const createRating = async (
   drinkId: string,
   value: RatingFormValue,
   user: User,
+  sessionId?: string | null,
 ): Promise<void> => {
   if (!value.rating || !value.score) {
     throw new Error('Uzupełnij wymagane pola oceny przed zapisaniem.');
@@ -202,6 +203,7 @@ export const createRating = async (
   const { error } = await supabase.from('ratings').insert({
     user_id: user.id,
     drink_id: drinkId,
+    session_id: sessionId ?? null,
     mode: dbMode,
     normalized_score: value.score.normalizedScore,
     details,

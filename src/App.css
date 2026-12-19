@@ -206,6 +206,16 @@
   color: var(--mc-amber);
 }
 
+.drink-banner__session {
+  padding: 0.1875rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--mc-amber);
+  background: color-mix(in srgb, var(--mc-amber) 14%, var(--mc-surface-2));
+  border: 1px solid color-mix(in srgb, var(--mc-amber) 35%, var(--mc-border));
+  border-radius: 999px;
+}
+
 .drink-banner__title {
   margin: 0;
   font-size: 1.375rem;

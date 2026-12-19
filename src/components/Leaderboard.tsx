@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { ChangeEvent } from 'react';
-import { ArrowDown, ArrowUp, Download, Trophy } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, Trophy, Users } from 'lucide-react';
 import {
   getCategoryLabel,
   type DrinkCategoryFilter,
   type DrinkRecord,
 } from '../lib/drinks';
+import { fetchMyGroups, type GroupRecord } from '../lib/groups';
 import {
   fetchAllRatings,
   getRatingValueForMoney,
@@ -14,7 +15,7 @@ import {
 import { calculateValueForMoney, getTier, round, type Tier } from '../utils/scoring';
 import './Leaderboard.css';
 
-type RankingScope = 'global' | 'mine';
+type RankingScope = 'global' | 'group' | 'mine';
 type SortKey = 'score' | 'value_for_money' | 'price' | 'date';
 type ViewMode = 'all' | 'top10' | 'down10';
 
@@ -140,8 +141,11 @@ export interface LeaderboardProps {
 
 const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) => {
   const sortSelectId = useId();
+  const groupSelectId = useId();
 
   const [ratings, setRatings] = useState<RatingRecord[]>([]);
+  const [myGroups, setMyGroups] = useState<GroupRecord[]>([]);
+  const [selectedGroupId, setSelectedGroupId] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retryTick, setRetryTick] = useState(0);
@@ -154,10 +158,14 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
   useEffect(() => {
     let active = true;
 
-    fetchAllRatings()
-      .then((rows) => {
+    Promise.all([fetchAllRatings(), fetchMyGroups()])
+      .then(([rows, groups]) => {
         if (!active) return;
         setRatings(rows);
+        setMyGroups(groups);
+        setSelectedGroupId((prev) =>
+          prev && groups.some((g) => g.id === prev) ? prev : (groups[0]?.id ?? ''),
+        );
         setError(null);
         setLoading(false);
       })
@@ -180,8 +188,20 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
     setRetryTick((prev) => prev + 1);
   }, []);
 
-  /** Oceny odfiltrowane po zakresie (Globalny / Moje oceny) i z podpiętym trunkiem. */
+  const activeGroup = useMemo(
+    () => myGroups.find((g) => g.id === selectedGroupId) ?? myGroups[0] ?? null,
+    [myGroups, selectedGroupId],
+  );
+
+  const activeGroupMemberIds = useMemo(() => {
+    if (!activeGroup) return new Set<string>();
+    return new Set(activeGroup.members.map((m) => m.user_id));
+  }, [activeGroup]);
+
+  /** Oceny odfiltrowane po zakresie (Globalny / Grupowy / Moje oceny) i z podpiętym trunkiem. */
   const scopedEntries = useMemo<LeaderboardEntry[]>(() => {
+    if (scope === 'group' && !activeGroup) return [];
+
     const grouped = new Map<
       string,
       {
@@ -197,6 +217,7 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
     for (const row of ratings) {
       if (!row.drink) continue;
       if (scope === 'mine' && row.user_id !== userId) continue;
+      if (scope === 'group' && !activeGroupMemberIds.has(row.user_id)) continue;
 
       const existing = grouped.get(row.drink.id);
       const vfm = getRatingValueForMoney(row);
@@ -244,7 +265,7 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
     }
 
     return list;
-  }, [ratings, scope, userId]);
+  }, [ratings, scope, userId, activeGroup, activeGroupMemberIds]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<DrinkCategoryFilter, number> = {
@@ -332,7 +353,7 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
         </button>
       </div>
 
-      {/* --- Zakres (Globalny / Moje oceny) i widok (Pełna / TOP 10 / DOWN 10) --- */}
+      {/* --- Zakres (Globalny / Grupowy / Moje oceny) i widok (Pełna / TOP 10 / DOWN 10) --- */}
       <div className="lb-bar">
         <div className="lb-segment" role="group" aria-label="Zakres rankingu">
           <button
@@ -342,6 +363,15 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
             onClick={() => setScope('global')}
           >
             Globalny
+          </button>
+          <button
+            type="button"
+            className={`lb-segment__btn${scope === 'group' ? ' is-active' : ''}`}
+            aria-pressed={scope === 'group'}
+            onClick={() => setScope('group')}
+          >
+            <Users size={14} aria-hidden="true" />
+            <span>Grupowy</span>
           </button>
           <button
             type="button"
@@ -382,6 +412,37 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
           </button>
         </div>
       </div>
+
+      {scope === 'group' && (
+        <div className="lb-group-bar">
+          {myGroups.length === 0 ? (
+            <p className="lb-group-bar__empty">
+              Nie należysz jeszcze do żadnej grupy. Przejdź do zakładki{' '}
+              <strong>Grupy</strong>, aby utworzyć grupę lub dołączyć kodem.
+            </p>
+          ) : (
+            <div className="lb-group-bar__picker">
+              <label htmlFor={groupSelectId} className="lb-sort__label">
+                Wybierz grupę:
+              </label>
+              <select
+                id={groupSelectId}
+                className="lb-sort__select"
+                value={activeGroup?.id ?? ''}
+                onChange={(e: ChangeEvent<HTMLSelectElement>) =>
+                  setSelectedGroupId(e.target.value)
+                }
+              >
+                {myGroups.map((group) => (
+                  <option key={group.id} value={group.id}>
+                    {group.name} ({group.memberCount})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* --- Kategorie i sortowanie ------------------------------------------ */}
       <div className="lb-controls">
@@ -444,7 +505,11 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
           <p className="lb-state__text">
             {scope === 'mine'
               ? 'Nie masz jeszcze żadnych ocen dla wybranego filtra. Przejdź do zakładki Baza, aby ocenić trunek.'
-              : 'Brak ocen pasujących do wybranego filtra.'}
+              : scope === 'group'
+                ? myGroups.length === 0
+                  ? 'Dołącz do grupy w zakładce Grupy, aby zobaczyć ranking grupowy.'
+                  : 'Członkowie wybranej grupy nie mają jeszcze ocen pasujących do tego filtra.'
+                : 'Brak ocen pasujących do wybranego filtra.'}
           </p>
         </div>
       ) : (

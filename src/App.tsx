@@ -5,6 +5,7 @@ import AddDrinkModal from './components/AddDrinkModal';
 import AppNav, { type AppTab } from './components/AppNav';
 import AuthScreen from './components/AuthScreen';
 import DrinksList from './components/DrinksList';
+import GroupsView from './components/GroupsView';
 import Leaderboard from './components/Leaderboard';
 import ProfileView from './components/ProfileView';
 import RatingForm, { type RatingFormValue } from './components/RatingForm';
@@ -15,8 +16,15 @@ import {
   toScoringDrink,
   type DrinkRecord,
 } from './lib/drinks';
+import { normalizeInviteCode, type TastingSessionRecord } from './lib/groups';
 import { supabase } from './lib/supabase';
 import './App.css';
+
+interface RatingSessionContext {
+  sessionId: string;
+  groupName: string;
+  sessionTitle: string | null;
+}
 
 const formatDrinkLabel = (drink: DrinkRecord): string =>
   drink.brand ? `${drink.brand} ${drink.name}` : drink.name;
@@ -24,15 +32,30 @@ const formatDrinkLabel = (drink: DrinkRecord): string =>
 const BACK_LABELS: Record<AppTab, string> = {
   base: 'Wróć do bazy trunków',
   ranking: 'Wróć do rankingu',
+  groups: 'Wróć do sesji w grupie',
   profile: 'Wróć do profilu',
 };
 
+const readJoinCodeFromUrl = (): string | null => {
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get('join');
+  if (!raw) return null;
+  const normalized = normalizeInviteCode(raw);
+  return normalized || null;
+};
+
 function App() {
+  const [initialJoinCode, setInitialJoinCode] = useState<string | null>(() =>
+    readJoinCodeFromUrl(),
+  );
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<AppTab>('base');
+  const [activeTab, setActiveTab] = useState<AppTab>(() =>
+    readJoinCodeFromUrl() ? 'groups' : 'base',
+  );
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [ratingsRefreshKey, setRatingsRefreshKey] = useState(0);
 
   const [drinks, setDrinks] = useState<DrinkRecord[]>([]);
@@ -41,6 +64,8 @@ function App() {
   const [drinksReloadKey, setDrinksReloadKey] = useState(0);
 
   const [selectedDrink, setSelectedDrink] = useState<DrinkRecord | null>(null);
+  const [ratingSessionContext, setRatingSessionContext] =
+    useState<RatingSessionContext | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [savingRating, setSavingRating] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -64,10 +89,12 @@ function App() {
       setAuthLoading(false);
       if (!nextSession) {
         setActiveTab('base');
+        setSelectedGroupId(null);
         setDrinks([]);
         setDrinksLoading(true);
         setDrinksError(null);
         setSelectedDrink(null);
+        setRatingSessionContext(null);
         setAddModalOpen(false);
         setNotice(null);
         setSaveError(null);
@@ -112,6 +139,15 @@ function App() {
     setDrinksReloadKey((prev) => prev + 1);
   }, []);
 
+  const handleClearInitialJoinCode = useCallback(() => {
+    setInitialJoinCode(null);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('join')) {
+      url.searchParams.delete('join');
+      window.history.replaceState({}, '', url.toString());
+    }
+  }, []);
+
   const handleSignOut = async () => {
     setSigningOut(true);
     try {
@@ -124,17 +160,35 @@ function App() {
   const handleSelectTab = (tab: AppTab) => {
     setActiveTab(tab);
     setSelectedDrink(null);
+    setRatingSessionContext(null);
     setSaveError(null);
   };
 
   const handleSelectDrink = (drink: DrinkRecord) => {
     setSelectedDrink(drink);
+    setRatingSessionContext(null);
+    setSaveError(null);
+    setNotice(null);
+  };
+
+  const handleRateSession = (
+    tastingSession: TastingSessionRecord,
+    groupName: string,
+  ) => {
+    if (!tastingSession.drink) return;
+    setSelectedDrink(tastingSession.drink);
+    setRatingSessionContext({
+      sessionId: tastingSession.id,
+      groupName,
+      sessionTitle: tastingSession.title,
+    });
     setSaveError(null);
     setNotice(null);
   };
 
   const handleBackFromRating = () => {
     setSelectedDrink(null);
+    setRatingSessionContext(null);
     setSaveError(null);
   };
 
@@ -144,20 +198,32 @@ function App() {
     setNotice(`Dodano trunek „${formatDrinkLabel(created)}” do katalogu.`);
   };
 
+  const handleGroupsChanged = useCallback(() => {
+    setRatingsRefreshKey((prev) => prev + 1);
+  }, []);
+
   const handleSaveRating = async (value: RatingFormValue) => {
     if (!session || !selectedDrink || !value.score) return;
     setSavingRating(true);
     setSaveError(null);
     try {
-      await createRating(selectedDrink.id, value, session.user);
+      await createRating(
+        selectedDrink.id,
+        value,
+        session.user,
+        ratingSessionContext?.sessionId ?? null,
+      );
       const formattedScore = value.score.normalizedScore.toLocaleString('pl-PL', {
         maximumFractionDigits: 1,
       });
       setRatingsRefreshKey((prev) => prev + 1);
       setNotice(
-        `Zapisano ocenę dla „${formatDrinkLabel(selectedDrink)}” (${formattedScore} / 100).`,
+        ratingSessionContext
+          ? `Zapisano ocenę w grupie „${ratingSessionContext.groupName}” dla „${formatDrinkLabel(selectedDrink)}” (${formattedScore} / 100).`
+          : `Zapisano ocenę dla „${formatDrinkLabel(selectedDrink)}” (${formattedScore} / 100).`,
       );
       setSelectedDrink(null);
+      setRatingSessionContext(null);
     } catch (err) {
       setSaveError(
         err instanceof Error
@@ -254,6 +320,14 @@ function App() {
                   {selectedDrink.style ? ` · ${selectedDrink.style}` : ''}
                   {selectedDrink.country ? ` · ${selectedDrink.country}` : ''}
                 </p>
+                {ratingSessionContext && (
+                  <span className="drink-banner__session">
+                    Sesja: {ratingSessionContext.groupName}
+                    {ratingSessionContext.sessionTitle
+                      ? ` · ${ratingSessionContext.sessionTitle}`
+                      : ''}
+                  </span>
+                )}
               </div>
               <h1 className="drink-banner__title">
                 {formatDrinkLabel(selectedDrink)}
@@ -294,7 +368,7 @@ function App() {
             </section>
 
             <RatingForm
-              key={selectedDrink.id}
+              key={`${selectedDrink.id}-${ratingSessionContext?.sessionId ?? 'solo'}`}
               drink={toScoringDrink(selectedDrink)}
               onSubmit={handleSaveRating}
               submitting={savingRating}
@@ -315,6 +389,19 @@ function App() {
             userId={session.user.id}
             refreshKey={ratingsRefreshKey}
             onSelectDrink={handleSelectDrink}
+          />
+        ) : activeTab === 'groups' ? (
+          <GroupsView
+            user={session.user}
+            drinks={drinks}
+            selectedGroupId={selectedGroupId}
+            initialJoinCode={initialJoinCode}
+            refreshKey={ratingsRefreshKey}
+            onSelectGroup={setSelectedGroupId}
+            onGroupsChanged={handleGroupsChanged}
+            onClearInitialJoinCode={handleClearInitialJoinCode}
+            onRateSession={handleRateSession}
+            onOpenAddDrink={() => setAddModalOpen(true)}
           />
         ) : (
           <ProfileView

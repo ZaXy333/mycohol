@@ -60,6 +60,8 @@ export interface RatingFormProps {
   /** Dane trunku – potrzebne do kategorii Trybu Pro, ceny (jakość/cena) i wiersza Excela. */
   drink: Drink;
   initialMode?: FormMode;
+  /** Gdy ustawiono (np. zasady grupy), blokuje tryb oceny i ukrywa przełącznik Tryb Prosty / Pro. */
+  forcedMode?: FormMode | null;
   /** Dane istniejącej oceny do trybu edycji. */
   initialData?: RatingFormInitialData;
   onChange?: (value: RatingFormValue) => void;
@@ -444,6 +446,7 @@ const resolveInitialTastingDate = (initialData?: RatingFormInitialData): string 
 const RatingForm = ({
   drink,
   initialMode = 'simple',
+  forcedMode = null,
   initialData,
   onChange,
   onSubmit,
@@ -461,8 +464,9 @@ const RatingForm = ({
   const servingOptions = SERVING_STYLES_BY_CATEGORY[proCategory];
 
   const [mode, setMode] = useState<FormMode>(
-    () => initialData?.mode ?? initialMode,
+    () => forcedMode ?? initialData?.mode ?? initialMode,
   );
+  const activeMode: FormMode = forcedMode ?? mode;
   const [variant, setVariant] = useState<SimpleVariant>(() => {
     const details = initialData?.details;
     if (initialData?.mode !== 'simple' || !details) return 'detailed';
@@ -541,7 +545,7 @@ const RatingForm = ({
 
   /* --- Wejście do przeliczeń -------------------------------------------- */
   const rating = useMemo<RatingInput | null>(() => {
-    if (mode === 'simple') {
+    if (activeMode === 'simple') {
       if (variant === 'overall') {
         const value = parseScore(overall, 0, 10);
         return value === null ? null : { mode: 'overall', overall: value };
@@ -574,7 +578,7 @@ const RatingForm = ({
         bottleDesign: parseScore(bottleDesign, 0, 10),
       },
     };
-  }, [mode, variant, simple, overall, proConfig, proScores, bottleDesign]);
+  }, [activeMode, variant, simple, overall, proConfig, proScores, bottleDesign]);
 
   const score = useMemo<RatingScore | null>(
     () => (rating ? calculateRating(rating, drink.price) : null),
@@ -582,7 +586,7 @@ const RatingForm = ({
   );
 
   const hasPrice = typeof drink.price === 'number' && drink.price > 0;
-  const activeNotes = mode === 'pro' ? notes : EMPTY_NOTES;
+  const activeNotes = activeMode === 'pro' ? notes : EMPTY_NOTES;
 
   /* --- Powiadamianie rodzica (przez ref, by nie wpadać w pętlę) ----------- */
   const onChangeRef = useRef(onChange);
@@ -640,7 +644,7 @@ const RatingForm = ({
 
   /* --- Render ------------------------------------------------------------- */
   const missingHint =
-    mode === 'pro'
+    activeMode === 'pro'
       ? `Uzupełnij wszystkie kryteria (${proConfig.criteria.map((c) => c.label.toLowerCase()).join(', ')}), aby zobaczyć wynik.`
       : variant === 'overall'
         ? 'Podaj ocenę ogólną, aby zobaczyć wynik.'
@@ -648,24 +652,26 @@ const RatingForm = ({
 
   return (
     <div className={className ? `rf ${className}` : 'rf'}>
-      <div className="rf-modes" role="group" aria-label="Tryb oceny">
-        <button
-          type="button"
-          className={`rf-modes__btn${mode === 'simple' ? ' is-active' : ''}`}
-          aria-pressed={mode === 'simple'}
-          onClick={() => setMode('simple')}
-        >
-          Tryb Prosty
-        </button>
-        <button
-          type="button"
-          className={`rf-modes__btn${mode === 'pro' ? ' is-active' : ''}`}
-          aria-pressed={mode === 'pro'}
-          onClick={() => setMode('pro')}
-        >
-          Tryb Pro ({proConfig.label})
-        </button>
-      </div>
+      {!forcedMode && (
+        <div className="rf-modes" role="group" aria-label="Tryb oceny">
+          <button
+            type="button"
+            className={`rf-modes__btn${activeMode === 'simple' ? ' is-active' : ''}`}
+            aria-pressed={activeMode === 'simple'}
+            onClick={() => setMode('simple')}
+          >
+            Tryb Prosty
+          </button>
+          <button
+            type="button"
+            className={`rf-modes__btn${activeMode === 'pro' ? ' is-active' : ''}`}
+            aria-pressed={activeMode === 'pro'}
+            onClick={() => setMode('pro')}
+          >
+            Tryb Pro ({proConfig.label})
+          </button>
+        </div>
+      )}
 
       <div className="rf-layout">
         {/* ---------------- Podgląd na żywo ---------------- */}
@@ -681,7 +687,7 @@ const RatingForm = ({
 
         {/* ---------------- Pola oceny ---------------- */}
         <div className="rf-body">
-          {mode === 'simple' ? (
+          {activeMode === 'simple' ? (
             <section className="rf-card">
               <div className="rf-card__head">
                 <h3 className="rf-card__title">Ocena 0–10</h3>

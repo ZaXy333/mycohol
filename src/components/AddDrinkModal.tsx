@@ -22,6 +22,8 @@ export interface AddDrinkModalProps {
   user: User;
   /** Jeśli podano – modal działa w trybie edycji tego trunku. */
   editingDrink?: DrinkRecord | null;
+  /** Domyślna kategoria przy dodawaniu nowego trunku (np. z zasad grupy). */
+  defaultCategory?: DrinkCategory;
   onClose: () => void;
   onCreated?: (drink: DrinkRecord) => void;
   onUpdated?: (drink: DrinkRecord) => void;
@@ -46,6 +48,7 @@ const toDrinkCategory = (raw: string | undefined): DrinkCategory => {
 const AddDrinkModal = ({
   user,
   editingDrink = null,
+  defaultCategory,
   onClose,
   onCreated,
   onUpdated,
@@ -63,7 +66,9 @@ const AddDrinkModal = ({
   );
 
   const [category, setCategory] = useState<DrinkCategory>(() =>
-    editingDrink ? toDrinkCategory(editingDrink.category) : 'beer',
+    editingDrink
+      ? toDrinkCategory(editingDrink.category)
+      : (defaultCategory ?? 'beer'),
   );
   const [style, setStyle] = useState(() =>
     editingDrink && editingDrink.category.toLowerCase() !== 'whisky'

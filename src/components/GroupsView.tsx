@@ -13,6 +13,8 @@ import {
   Pencil,
   Play,
   Plus,
+  Search,
+  Settings,
   Shuffle,
   Star,
   Trash2,
@@ -20,7 +22,13 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { deleteRating, getCategoryLabel, type DrinkRecord } from '../lib/drinks';
+import {
+  deleteRating,
+  formatDrinkDisplayName,
+  getCategoryLabel,
+  type DrinkCategory,
+  type DrinkRecord,
+} from '../lib/drinks';
 import { fetchFriendships } from '../lib/friends';
 import {
   buildInviteLink,
@@ -30,9 +38,13 @@ import {
   fetchGroupDetails,
   fetchMyGroups,
   joinGroupByCode,
+  updateGroupSettings,
   updateTastingSession,
+  type GroupDefaultCategory,
+  type GroupDefaultMode,
   type GroupDetails,
   type GroupRecord,
+  type SessionDrinkInput,
   type SessionRatingRecord,
   type TastingSessionRecord,
 } from '../lib/groups';
@@ -44,10 +56,65 @@ import FriendsSection from './FriendsSection';
 import PolishDatePicker from './PolishDatePicker';
 import '../styles/GroupsView.css';
 
-type ActiveModal = 'none' | 'create' | 'join' | 'new-session' | 'edit-session';
+type ActiveModal =
+  | 'none'
+  | 'create'
+  | 'join'
+  | 'group-settings'
+  | 'new-session'
+  | 'edit-session';
 
-const shuffleList = (ids: string[]): string[] => {
-  const copy = [...ids];
+type DrinkSearchCategory = 'all' | DrinkCategory;
+
+interface SessionDrinkDraft {
+  drinkId: string;
+  price: string;
+}
+
+export interface OpenAddDrinkOptions {
+  defaultCategory?: DrinkCategory;
+  onCreated?: (drink: DrinkRecord) => void;
+}
+
+const SEARCH_CATEGORIES: ReadonlyArray<{
+  value: DrinkSearchCategory;
+  label: string;
+}> = [
+  { value: 'all', label: 'Wszystkie' },
+  { value: 'beer', label: 'Piwo' },
+  { value: 'whisky', label: 'Whisky' },
+  { value: 'wine', label: 'Wino' },
+  { value: 'other', label: 'Inne' },
+];
+
+const GROUP_CATEGORY_OPTIONS: ReadonlyArray<{
+  value: GroupDefaultCategory;
+  label: string;
+}> = [
+  { value: null, label: 'Dowolna' },
+  { value: 'beer', label: 'Piwo' },
+  { value: 'whisky', label: 'Whisky' },
+  { value: 'wine', label: 'Wino' },
+  { value: 'other', label: 'Inne' },
+];
+
+const GROUP_MODE_OPTIONS: ReadonlyArray<{
+  value: GroupDefaultMode;
+  label: string;
+}> = [
+  { value: null, label: 'Dowolny' },
+  { value: 'simple', label: 'Tylko tryb prosty' },
+  { value: 'pro', label: 'Tylko tryb Pro' },
+];
+
+const getGroupModeLabel = (mode: GroupDefaultMode): string => {
+  if (mode === 'simple') return 'Tylko tryb prosty';
+  if (mode === 'pro') return 'Tylko tryb Pro';
+  return 'Dowolny tryb';
+};
+
+const shuffleList = <T,>(items: T[]): T[] => {
+  const copy = [...items];
   for (let i = copy.length - 1; i > 0; i -= 1) {
     const j = Math.floor(Math.random() * (i + 1));
     const tmp = copy[i];
@@ -55,6 +122,14 @@ const shuffleList = (ids: string[]): string[] => {
     copy[j] = tmp;
   }
   return copy;
+};
+
+const parseOptionalPrice = (raw: string): number | null | 'invalid' => {
+  const trimmed = raw.trim().replace(',', '.');
+  if (trimmed === '') return null;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0) return 'invalid';
+  return round(parsed, 2);
 };
 
 type PendingDelete =
@@ -73,11 +148,6 @@ const formatPolishDate = (raw: string): string => formatDatePl(raw) || raw;
 
 const pluralizeMembers = (count: number): string => {
   if (count === 1) return '1 członek';
-  const mod10 = count % 10;
-  const mod100 = count % 100;
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
-    return `${count} członków`;
-  }
   return `${count} członków`;
 };
 
@@ -90,9 +160,6 @@ const pluralizeRatings = (count: number): string => {
   }
   return `${count} ocen`;
 };
-
-const formatDrinkTitle = (drink: DrinkRecord): string =>
-  drink.brand ? `${drink.brand} ${drink.name}` : drink.name;
 
 const copyText = async (text: string): Promise<boolean> => {
   try {
@@ -126,6 +193,7 @@ export interface GroupsViewProps {
   selectedFriendId: string | null;
   initialJoinCode?: string | null;
   refreshKey: number;
+  isAddDrinkModalOpen?: boolean;
   onChangeSubTab: (next: GroupsSubTab) => void;
   onSelectGroup: (groupId: string | null) => void;
   onSelectFriend: (friendId: string | null) => void;
@@ -138,9 +206,10 @@ export interface GroupsViewProps {
     rating: SessionRatingRecord,
     session: TastingSessionRecord,
     groupName: string,
+    forcedMode?: GroupDefaultMode,
   ) => void;
   onSelectDrink?: (drink: DrinkRecord) => void;
-  onOpenAddDrink: () => void;
+  onOpenAddDrink: (options?: OpenAddDrinkOptions) => void;
 }
 
 const GroupsView = ({
@@ -151,6 +220,7 @@ const GroupsView = ({
   selectedFriendId,
   initialJoinCode = null,
   refreshKey,
+  isAddDrinkModalOpen = false,
   onChangeSubTab,
   onSelectGroup,
   onSelectFriend,
@@ -181,16 +251,22 @@ const GroupsView = ({
     initialJoinCode ? 'join' : 'none',
   );
   const [newGroupName, setNewGroupName] = useState('');
+  const [groupDefaultCategory, setGroupDefaultCategory] =
+    useState<GroupDefaultCategory>(null);
+  const [groupDefaultMode, setGroupDefaultMode] =
+    useState<GroupDefaultMode>(null);
   const [joinCode, setJoinCode] = useState(initialJoinCode ?? '');
   const [modalError, setModalError] = useState<string | null>(null);
   const [modalSaving, setModalSaving] = useState(false);
 
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
-  const [sessionDrinkIds, setSessionDrinkIds] = useState<string[]>([]);
-  const [pickerDrinkId, setPickerDrinkId] = useState('');
+  const [sessionDrinkDrafts, setSessionDrinkDrafts] = useState<
+    SessionDrinkDraft[]
+  >([]);
+  const [drinkSearchQuery, setDrinkSearchQuery] = useState('');
+  const [drinkSearchCategory, setDrinkSearchCategory] =
+    useState<DrinkSearchCategory>('all');
   const [sessionDate, setSessionDate] = useState(todayIsoDate);
-  const [sessionTitle, setSessionTitle] = useState('');
-  const [sessionNotes, setSessionNotes] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
@@ -264,9 +340,9 @@ const GroupsView = ({
     };
   }, [selectedGroupId, refreshKey, detailsReloadTick]);
 
-  // Zamknięcie modala klawiszem Escape
+  // Zamknięcie modala klawiszem Escape (ignoruj gdy na wierzchu otwarty jest AddDrinkModal)
   useEffect(() => {
-    if (activeModal === 'none') return;
+    if (activeModal === 'none' || isAddDrinkModalOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !modalSaving) {
         setActiveModal('none');
@@ -275,12 +351,15 @@ const GroupsView = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeModal, modalSaving]);
+  }, [activeModal, modalSaving, isAddDrinkModalOpen]);
 
   const sortedDrinks = useMemo(
     () =>
       [...drinks].sort((a, b) =>
-        formatDrinkTitle(a).localeCompare(formatDrinkTitle(b), 'pl-PL'),
+        formatDrinkDisplayName(a).localeCompare(
+          formatDrinkDisplayName(b),
+          'pl-PL',
+        ),
       ),
     [drinks],
   );
@@ -291,10 +370,33 @@ const GroupsView = ({
     return map;
   }, [drinks]);
 
-  const remainingPickerDrinks = useMemo(() => {
-    const chosen = new Set(sessionDrinkIds);
-    return sortedDrinks.filter((d) => !chosen.has(d.id));
-  }, [sortedDrinks, sessionDrinkIds]);
+  const selectedDrinkIdSet = useMemo(
+    () => new Set(sessionDrinkDrafts.map((item) => item.drinkId)),
+    [sessionDrinkDrafts],
+  );
+
+  const filteredSearchDrinks = useMemo(() => {
+    const query = drinkSearchQuery.trim().toLowerCase();
+    return sortedDrinks.filter((drink) => {
+      if (
+        drinkSearchCategory !== 'all' &&
+        drink.category.toLowerCase() !== drinkSearchCategory
+      ) {
+        return false;
+      }
+      if (!query) return true;
+      const hay = [
+        drink.name,
+        drink.brand ?? '',
+        drink.style ?? '',
+        drink.country ?? '',
+        formatDrinkDisplayName(drink),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(query);
+    });
+  }, [sortedDrinks, drinkSearchQuery, drinkSearchCategory]);
 
   const openGroup = useCallback(
     (groupId: string) => {
@@ -316,14 +418,20 @@ const GroupsView = ({
   const openModal = (modal: ActiveModal) => {
     setModalError(null);
     setActionError(null);
-    if (modal === 'new-session') {
+    if (modal === 'create') {
+      setNewGroupName('');
+      setGroupDefaultCategory(null);
+      setGroupDefaultMode(null);
+    } else if (modal === 'group-settings' && details) {
+      setNewGroupName(details.group.name);
+      setGroupDefaultCategory(details.group.default_category);
+      setGroupDefaultMode(details.group.default_mode);
+    } else if (modal === 'new-session') {
       setEditingSessionId(null);
-      const firstId = sortedDrinks[0]?.id ?? '';
-      setSessionDrinkIds(firstId ? [firstId] : []);
-      setPickerDrinkId(sortedDrinks[1]?.id ?? '');
+      setSessionDrinkDrafts([]);
+      setDrinkSearchQuery('');
+      setDrinkSearchCategory(details?.group.default_category ?? 'all');
       setSessionDate(todayIsoDate());
-      setSessionTitle('');
-      setSessionNotes('');
     }
     setActiveModal(modal);
   };
@@ -332,39 +440,66 @@ const GroupsView = ({
     setModalError(null);
     setActionError(null);
     setEditingSessionId(session.id);
-    const ids =
+    const drafts: SessionDrinkDraft[] =
       session.drinks.length > 0
-        ? session.drinks.map((item) => item.drink_id)
+        ? session.drinks.map((item) => {
+            const p = item.price ?? item.drink?.price ?? null;
+            return {
+              drinkId: item.drink_id,
+              price: p !== null ? String(p) : '',
+            };
+          })
         : session.drink_id
-          ? [session.drink_id]
+          ? [
+              {
+                drinkId: session.drink_id,
+                price:
+                  session.drink?.price !== null &&
+                  session.drink?.price !== undefined
+                    ? String(session.drink.price)
+                    : '',
+              },
+            ]
           : [];
-    setSessionDrinkIds(ids);
-    const chosen = new Set(ids);
-    const nextAvail = sortedDrinks.find((d) => !chosen.has(d.id));
-    setPickerDrinkId(nextAvail?.id ?? '');
+    setSessionDrinkDrafts(drafts);
+    setDrinkSearchQuery('');
+    setDrinkSearchCategory(details?.group.default_category ?? 'all');
     setSessionDate(session.tasted_at.slice(0, 10));
-    setSessionTitle(session.title ?? '');
-    setSessionNotes(session.notes ?? '');
     setActiveModal('edit-session');
   };
 
-  const handleAddSessionDrink = () => {
-    const candidate = pickerDrinkId || remainingPickerDrinks[0]?.id || '';
-    if (!candidate || sessionDrinkIds.includes(candidate)) return;
-    const nextIds = [...sessionDrinkIds, candidate];
-    setSessionDrinkIds(nextIds);
-    const chosen = new Set(nextIds);
-    const nextAvail = sortedDrinks.find((d) => !chosen.has(d.id));
-    setPickerDrinkId(nextAvail?.id ?? '');
-  };
+  const addDrinkToSessionDraft = useCallback((drink: DrinkRecord) => {
+    setSessionDrinkDrafts((prev) => {
+      if (prev.some((item) => item.drinkId === drink.id)) return prev;
+      return [
+        ...prev,
+        {
+          drinkId: drink.id,
+          price:
+            drink.price !== null && drink.price !== undefined
+              ? String(drink.price)
+              : '',
+        },
+      ];
+    });
+  }, []);
 
   const handleRemoveSessionDrink = (drinkId: string) => {
-    setSessionDrinkIds((prev) => prev.filter((id) => id !== drinkId));
-    if (!pickerDrinkId) setPickerDrinkId(drinkId);
+    setSessionDrinkDrafts((prev) =>
+      prev.filter((item) => item.drinkId !== drinkId),
+    );
+  };
+
+  const handleUpdateDraftPrice = (drinkId: string, price: string) => {
+    setSessionDrinkDrafts((prev) =>
+      prev.map((item) =>
+        item.drinkId === drinkId ? { ...item, price } : item,
+      ),
+    );
   };
 
   const handleMoveSessionDrink = (index: number, direction: -1 | 1) => {
-    setSessionDrinkIds((prev) => {
+    setSessionDrinkDrafts((prev) => {
       const target = index + direction;
       if (target < 0 || target >= prev.length) return prev;
       const copy = [...prev];
@@ -376,13 +511,27 @@ const GroupsView = ({
   };
 
   const handleShuffleSessionDrinks = () => {
-    setSessionDrinkIds((prev) => {
+    setSessionDrinkDrafts((prev) => {
       if (prev.length < 2) return prev;
       const shuffled = shuffleList(prev);
-      if (shuffled.every((id, idx) => id === prev[idx])) {
+      if (shuffled.every((item, idx) => item.drinkId === prev[idx].drinkId)) {
         return [...prev.slice(1), prev[0]];
       }
       return shuffled;
+    });
+  };
+
+  const handleOpenAddDrinkFromSession = () => {
+    const preferredCategory: DrinkCategory | undefined =
+      drinkSearchCategory !== 'all'
+        ? drinkSearchCategory
+        : (details?.group.default_category ?? undefined);
+
+    onOpenAddDrink({
+      defaultCategory: preferredCategory,
+      onCreated: (createdDrink) => {
+        addDrinkToSessionDraft(createdDrink);
+      },
     });
   };
 
@@ -420,7 +569,10 @@ const GroupsView = ({
 
     setModalSaving(true);
     try {
-      const created = await createGroup(newGroupName, user);
+      const created = await createGroup(newGroupName, user, {
+        defaultCategory: groupDefaultCategory,
+        defaultMode: groupDefaultMode,
+      });
       setGroups((prev) => [created, ...prev]);
       setNewGroupName('');
       setActiveModal('none');
@@ -429,6 +581,43 @@ const GroupsView = ({
     } catch (err) {
       setModalError(
         err instanceof Error ? err.message : 'Nie udało się utworzyć grupy.',
+      );
+    } finally {
+      setModalSaving(false);
+    }
+  };
+
+  const handleSaveGroupSettings = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!details) return;
+    setModalError(null);
+    if (!newGroupName.trim()) {
+      setModalError('Podaj nazwę grupy.');
+      return;
+    }
+
+    setModalSaving(true);
+    try {
+      const updated = await updateGroupSettings(
+        details.group.id,
+        {
+          name: newGroupName,
+          defaultCategory: groupDefaultCategory,
+          defaultMode: groupDefaultMode,
+        },
+        user,
+      );
+      setDetails((prev) => (prev ? { ...prev, group: updated } : prev));
+      setGroups((prev) =>
+        prev.map((g) => (g.id === updated.id ? updated : g)),
+      );
+      setActiveModal('none');
+      onGroupsChanged();
+    } catch (err) {
+      setModalError(
+        err instanceof Error
+          ? err.message
+          : 'Nie udało się zapisać ustawień grupy.',
       );
     } finally {
       setModalSaving(false);
@@ -471,9 +660,21 @@ const GroupsView = ({
     if (!selectedGroupId) return;
     setModalError(null);
 
-    if (sessionDrinkIds.length === 0) {
+    if (sessionDrinkDrafts.length === 0) {
       setModalError('Dodaj co najmniej jeden trunek do sesji degustacyjnej.');
       return;
+    }
+
+    const parsedItems: SessionDrinkInput[] = [];
+    for (const draft of sessionDrinkDrafts) {
+      const parsedPrice = parseOptionalPrice(draft.price);
+      if (parsedPrice === 'invalid') {
+        setModalError(
+          'Cena każdego trunku musi być poprawną liczbą większą lub równą 0.',
+        );
+        return;
+      }
+      parsedItems.push({ drinkId: draft.drinkId, price: parsedPrice });
     }
 
     setModalSaving(true);
@@ -482,9 +683,7 @@ const GroupsView = ({
         const updated = await updateTastingSession(
           editingSessionId,
           {
-            drinkIds: sessionDrinkIds,
-            title: sessionTitle,
-            notes: sessionNotes,
+            drinks: parsedItems,
             tastedAt: sessionDate,
           },
           user,
@@ -504,12 +703,12 @@ const GroupsView = ({
         setEditingSessionId(null);
         setActiveModal('none');
       } else {
+        const autoTitle = `Degustacja ${formatPolishDate(sessionDate)}`;
         const created = await createTastingSession(
           {
             groupId: selectedGroupId,
-            drinkIds: sessionDrinkIds,
-            title: sessionTitle,
-            notes: sessionNotes,
+            drinks: parsedItems,
+            title: autoTitle,
             tastedAt: sessionDate,
           },
           user,
@@ -599,19 +798,83 @@ const GroupsView = ({
     setDetailsReloadTick((prev) => prev + 1);
   };
 
+  const renderGroupRulesFields = () => (
+    <div className="gv-rules-box">
+      <p className="gv-rules-box__title">Zasady grupy (opcjonalne)</p>
+
+      <div className="gv-field">
+        <span className="gv-label">Dozwolona / domyślna kategoria</span>
+        <div className="gv-rule-pills" role="group" aria-label="Domyślna kategoria grupy">
+          {GROUP_CATEGORY_OPTIONS.map((opt) => {
+            const active = groupDefaultCategory === opt.value;
+            return (
+              <button
+                key={opt.value ?? 'any'}
+                type="button"
+                className={`gv-rule-pill${active ? ' is-active' : ''}`}
+                aria-pressed={active}
+                onClick={() => setGroupDefaultCategory(opt.value)}
+                disabled={modalSaving}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="gv-field">
+        <span className="gv-label">Wymuszony tryb oceny</span>
+        <div className="gv-rule-pills" role="group" aria-label="Wymuszony tryb oceny w grupie">
+          {GROUP_MODE_OPTIONS.map((opt) => {
+            const active = groupDefaultMode === opt.value;
+            return (
+              <button
+                key={opt.value ?? 'any'}
+                type="button"
+                className={`gv-rule-pill${active ? ' is-active' : ''}`}
+                aria-pressed={active}
+                onClick={() => setGroupDefaultMode(opt.value)}
+                disabled={modalSaving}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+
   /* ------------------------------------------------------------------------ */
   /* Widok wybranej grupy                                                     */
   /* ------------------------------------------------------------------------ */
   if (selectedGroupId) {
-    const activeGroup = details?.group ?? groups.find((g) => g.id === selectedGroupId) ?? null;
+    const activeGroup =
+      details?.group ?? groups.find((g) => g.id === selectedGroupId) ?? null;
 
     return (
       <section className="gv" aria-labelledby="gv-detail-heading">
         <div className="gv-nav-row">
-          <button type="button" className="gv-btn gv-btn--secondary" onClick={closeGroup}>
+          <button
+            type="button"
+            className="gv-btn gv-btn--secondary"
+            onClick={closeGroup}
+          >
             <ArrowLeft size={16} aria-hidden="true" />
             <span>Wróć do listy grup</span>
           </button>
+
+          {details && details.group.created_by === user.id && (
+            <button
+              type="button"
+              className="gv-btn gv-btn--secondary"
+              onClick={() => openModal('group-settings')}
+            >
+              <Settings size={16} aria-hidden="true" />
+              <span>Ustawienia grupy</span>
+            </button>
+          )}
         </div>
 
         {detailsLoading && !details ? (
@@ -638,12 +901,28 @@ const GroupsView = ({
                   <h1 id="gv-detail-heading" className="gv-title">
                     {details.group.name}
                   </h1>
+                  {(details.group.default_category || details.group.default_mode) && (
+                    <div className="gv-group-rules-badges">
+                      {details.group.default_category && (
+                        <span className="gv-pill gv-pill--rule">
+                          Kategoria: {getCategoryLabel(details.group.default_category)}
+                        </span>
+                      )}
+                      {details.group.default_mode && (
+                        <span className="gv-pill gv-pill--rule">
+                          {getGroupModeLabel(details.group.default_mode)}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="gv-invite-box">
                   <span className="gv-invite-box__label">Kod zaproszenia</span>
                   <div className="gv-invite-box__row">
-                    <code className="gv-invite-code">{details.group.invite_code}</code>
+                    <code className="gv-invite-code">
+                      {details.group.invite_code}
+                    </code>
                     <button
                       type="button"
                       className={`gv-copy-btn${copiedKey === 'code' ? ' is-copied' : ''}`}
@@ -707,7 +986,9 @@ const GroupsView = ({
                           member.username.slice(0, 2).toUpperCase()
                         )}
                       </span>
-                      <span className="gv-member-chip__name">{member.username}</span>
+                      <span className="gv-member-chip__name">
+                        {member.username}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -759,12 +1040,15 @@ const GroupsView = ({
                   const avgScore =
                     ratingsCount > 0
                       ? round(
-                          session.ratings.reduce((sum, r) => sum + r.normalized_score, 0) /
-                            ratingsCount,
+                          session.ratings.reduce(
+                            (sum, r) => sum + r.normalized_score,
+                            0,
+                          ) / ratingsCount,
                           1,
                         )
                       : null;
-                  const avgPoints10 = avgScore !== null ? round(avgScore / 10, 2) : null;
+                  const avgPoints10 =
+                    avgScore !== null ? round(avgScore / 10, 2) : null;
                   const userAlreadyRated = session.ratings.some(
                     (r) => r.user_id === user.id,
                   );
@@ -793,7 +1077,7 @@ const GroupsView = ({
                           <h3 className="gv-session__drink">
                             {session.title ||
                               (session.drink
-                                ? formatDrinkTitle(session.drink)
+                                ? formatDrinkDisplayName(session.drink)
                                 : 'Sesja degustacyjna')}
                           </h3>
 
@@ -801,12 +1085,22 @@ const GroupsView = ({
                             <ol className="gv-session__drinks-list">
                               {session.drinks.map((item, idx) => (
                                 <li key={item.id} className="gv-session__drink-chip">
-                                  <span className="gv-session__drink-num">#{idx + 1}</span>
+                                  <span className="gv-session__drink-num">
+                                    #{idx + 1}
+                                  </span>
                                   <span>
                                     {item.drink
-                                      ? formatDrinkTitle(item.drink)
+                                      ? formatDrinkDisplayName(item.drink)
                                       : 'Usunięty trunek'}
                                   </span>
+                                  {item.price !== null && (
+                                    <span className="gv-session__drink-price">
+                                      {item.price.toLocaleString('pl-PL', {
+                                        maximumFractionDigits: 2,
+                                      })}{' '}
+                                      zł
+                                    </span>
+                                  )}
                                 </li>
                               ))}
                             </ol>
@@ -814,7 +1108,14 @@ const GroupsView = ({
                             session.title &&
                             session.drink && (
                               <p className="gv-session__title">
-                                {formatDrinkTitle(session.drink)}
+                                {formatDrinkDisplayName(session.drink)}
+                                {session.drinks[0]?.price !== null &&
+                                session.drinks[0]?.price !== undefined
+                                  ? ` · ${session.drinks[0].price.toLocaleString(
+                                      'pl-PL',
+                                      { maximumFractionDigits: 2 },
+                                    )} zł`
+                                  : ''}
                               </p>
                             )
                           )}
@@ -829,7 +1130,9 @@ const GroupsView = ({
                             <button
                               type="button"
                               className="gv-btn gv-btn--primary gv-btn--compact"
-                              onClick={() => onOpenSession(session, details.group.name)}
+                              onClick={() =>
+                                onOpenSession(session, details.group.name)
+                              }
                             >
                               <Play size={14} aria-hidden="true" />
                               <span>Otwórz sesję</span>
@@ -874,8 +1177,11 @@ const GroupsView = ({
                                 })}
                               </span>
                               <span className="gv-session__avg-sub">
-                                / 100 ({avgPoints10.toLocaleString('pl-PL', { maximumFractionDigits: 2 })}/10 ·{' '}
-                                {pluralizeRatings(ratingsCount)})
+                                / 100 (
+                                {avgPoints10.toLocaleString('pl-PL', {
+                                  maximumFractionDigits: 2,
+                                })}
+                                /10 · {pluralizeRatings(ratingsCount)})
                               </span>
                             </>
                           ) : (
@@ -904,7 +1210,7 @@ const GroupsView = ({
                               <Star size={15} aria-hidden="true" />
                               <span>
                                 {userAlreadyRated
-                                  ? 'Dodaj kolejną ocenę'
+                                  ? 'Przejdź do oceniania'
                                   : 'Dodaj swoją ocenę'}
                               </span>
                             </button>
@@ -936,9 +1242,12 @@ const GroupsView = ({
                                   </div>
                                   <p className="gv-member-rating__score">
                                     <strong>
-                                      {rating.normalized_score.toLocaleString('pl-PL', {
-                                        maximumFractionDigits: 1,
-                                      })}
+                                      {rating.normalized_score.toLocaleString(
+                                        'pl-PL',
+                                        {
+                                          maximumFractionDigits: 1,
+                                        },
+                                      )}
                                     </strong>
                                     <span>
                                       {' '}
@@ -965,6 +1274,7 @@ const GroupsView = ({
                                               rating,
                                               session,
                                               details.group.name,
+                                              details.group.default_mode,
                                             )
                                           }
                                           disabled={busyId === rating.id}
@@ -1006,11 +1316,11 @@ const GroupsView = ({
           </>
         ) : null}
 
-        {/* --- Modal: Nowa / Edytuj degustację ------------------------------ */}
+        {/* --- Modal: Nowa / Edytuj degustację (720px, wyszukiwarka + ceny) --- */}
         {(activeModal === 'new-session' || activeModal === 'edit-session') && (
           <div className="gv-backdrop" onClick={handleBackdropClick}>
             <div
-              className="gv-dialog"
+              className="gv-dialog gv-dialog--wide"
               role="dialog"
               aria-modal="true"
               aria-labelledby={`${formId}-session-title`}
@@ -1023,9 +1333,7 @@ const GroupsView = ({
                       : 'Nowa degustacja'}
                   </h2>
                   <p className="gv-dialog__sub">
-                    {activeModal === 'edit-session'
-                      ? 'Zaktualizuj tytuł, datę, trunek lub notatkę sesji.'
-                      : 'Wybierz trunek z bazy i utwórz post degustacyjny w grupie.'}
+                    Wybierz trunki z wyszukiwarki, ustaw kolejność i wspólną cenę.
                   </p>
                 </div>
                 <button
@@ -1040,133 +1348,8 @@ const GroupsView = ({
               </header>
 
               <form className="gv-form" onSubmit={handleSubmitSession} noValidate>
-                <div className="gv-field">
-                  <div className="gv-field__label-row">
-                    <label htmlFor={`${formId}-drink`} className="gv-label">
-                      Trunki w sesji * ({sessionDrinkIds.length})
-                    </label>
-                    <button
-                      type="button"
-                      className="gv-inline-link"
-                      onClick={() => {
-                        setActiveModal('none');
-                        onOpenAddDrink();
-                      }}
-                    >
-                      + Dodaj nowy trunek do bazy
-                    </button>
-                  </div>
-
-                  <div className="gv-drink-picker-row">
-                    <select
-                      id={`${formId}-drink`}
-                      className="gv-input"
-                      value={pickerDrinkId}
-                      onChange={(e: ChangeEvent<HTMLSelectElement>) =>
-                        setPickerDrinkId(e.target.value)
-                      }
-                      disabled={modalSaving || remainingPickerDrinks.length === 0}
-                    >
-                      {remainingPickerDrinks.length === 0 ? (
-                        <option value="">
-                          {sortedDrinks.length === 0
-                            ? 'Brak trunków w bazie'
-                            : 'Wszystkie trunki zostały dodane'}
-                        </option>
-                      ) : (
-                        remainingPickerDrinks.map((d) => (
-                          <option key={d.id} value={d.id}>
-                            {formatDrinkTitle(d)} ({getCategoryLabel(d.category)}
-                            {d.style ? ` · ${d.style}` : ''})
-                          </option>
-                        ))
-                      )}
-                    </select>
-                    <button
-                      type="button"
-                      className="gv-btn gv-btn--secondary gv-btn--compact"
-                      onClick={handleAddSessionDrink}
-                      disabled={modalSaving || remainingPickerDrinks.length === 0}
-                    >
-                      <Plus size={15} aria-hidden="true" />
-                      <span>Dodaj</span>
-                    </button>
-                  </div>
-
-                  {sessionDrinkIds.length > 0 && (
-                    <div className="gv-selected-drinks">
-                      <div className="gv-selected-drinks__head">
-                        <span className="gv-selected-drinks__label">
-                          Kolejność degustacji
-                        </span>
-                        {sessionDrinkIds.length >= 2 && (
-                          <button
-                            type="button"
-                            className="gv-mini-btn"
-                            onClick={handleShuffleSessionDrinks}
-                            disabled={modalSaving}
-                          >
-                            <Shuffle size={13} aria-hidden="true" />
-                            <span>Losuj kolejność</span>
-                          </button>
-                        )}
-                      </div>
-
-                      <ol className="gv-selected-drinks__list">
-                        {sessionDrinkIds.map((drinkId, idx) => {
-                          const drinkObj = drinksById.get(drinkId);
-                          const label = drinkObj
-                            ? formatDrinkTitle(drinkObj)
-                            : 'Wybrany trunek';
-                          return (
-                            <li key={drinkId} className="gv-selected-drink-row">
-                              <span className="gv-selected-drink-row__pos">
-                                #{idx + 1}
-                              </span>
-                              <span className="gv-selected-drink-row__name">
-                                {label}
-                              </span>
-                              <div className="gv-selected-drink-row__controls">
-                                <button
-                                  type="button"
-                                  className="gv-order-btn"
-                                  onClick={() => handleMoveSessionDrink(idx, -1)}
-                                  disabled={modalSaving || idx === 0}
-                                  aria-label={`Przesuń ${label} wyżej`}
-                                >
-                                  <ChevronUp size={14} aria-hidden="true" />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="gv-order-btn"
-                                  onClick={() => handleMoveSessionDrink(idx, 1)}
-                                  disabled={
-                                    modalSaving || idx === sessionDrinkIds.length - 1
-                                  }
-                                  aria-label={`Przesuń ${label} niżej`}
-                                >
-                                  <ChevronDown size={14} aria-hidden="true" />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="gv-order-btn gv-order-btn--danger"
-                                  onClick={() => handleRemoveSessionDrink(drinkId)}
-                                  disabled={modalSaving}
-                                  aria-label={`Usuń ${label} z sesji`}
-                                >
-                                  <X size={14} aria-hidden="true" />
-                                </button>
-                              </div>
-                            </li>
-                          );
-                        })}
-                      </ol>
-                    </div>
-                  )}
-                </div>
-
-                <div className="gv-field-row">
-                  <div className="gv-field">
+                <div className="gv-session-date-row">
+                  <div className="gv-field gv-field--date">
                     <label htmlFor={`${formId}-date`} className="gv-label">
                       Data degustacji
                     </label>
@@ -1178,41 +1361,238 @@ const GroupsView = ({
                     />
                   </div>
 
-                  <div className="gv-field">
-                    <label htmlFor={`${formId}-stitle`} className="gv-label">
-                      Tytuł (opcjonalnie)
-                    </label>
+                  <button
+                    type="button"
+                    className="gv-btn gv-btn--secondary gv-btn--compact gv-add-new-drink-btn"
+                    onClick={handleOpenAddDrinkFromSession}
+                    disabled={modalSaving}
+                  >
+                    <Plus size={15} aria-hidden="true" />
+                    <span>Dodaj nowy trunek do bazy</span>
+                  </button>
+                </div>
+
+                {/* Wyszukiwarka trunków z filtrami kategorii */}
+                <div className="gv-drink-finder">
+                  <div className="gv-search-wrap">
+                    <Search
+                      size={16}
+                      className="gv-search-icon"
+                      aria-hidden="true"
+                    />
                     <input
-                      id={`${formId}-stitle`}
-                      type="text"
-                      className="gv-input"
-                      placeholder="np. Piątkowe Islay"
-                      maxLength={100}
-                      value={sessionTitle}
+                      id={`${formId}-search`}
+                      type="search"
+                      className="gv-input gv-input--search"
+                      placeholder="Szukaj trunku po nazwie, marce lub stylu…"
+                      value={drinkSearchQuery}
                       onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                        setSessionTitle(e.target.value)
+                        setDrinkSearchQuery(e.target.value)
                       }
                       disabled={modalSaving}
                     />
                   </div>
+
+                  <div
+                    className="gv-finder-cats"
+                    role="group"
+                    aria-label="Filtruj kategorię trunków"
+                  >
+                    {SEARCH_CATEGORIES.map((cat) => {
+                      const active = drinkSearchCategory === cat.value;
+                      return (
+                        <button
+                          key={cat.value}
+                          type="button"
+                          className={`gv-finder-cat${active ? ' is-active' : ''}`}
+                          aria-pressed={active}
+                          onClick={() => setDrinkSearchCategory(cat.value)}
+                          disabled={modalSaving}
+                        >
+                          {cat.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="gv-finder-results" role="region" aria-label="Wyniki wyszukiwania trunków">
+                    {filteredSearchDrinks.length === 0 ? (
+                      <p className="gv-finder-empty">
+                        Brak pasujących trunków. Zmień filtr albo dodaj nowy trunek
+                        do bazy.
+                      </p>
+                    ) : (
+                      <ul className="gv-finder-list">
+                        {filteredSearchDrinks.slice(0, 60).map((drink) => {
+                          const alreadyAdded = selectedDrinkIdSet.has(drink.id);
+                          const title = formatDrinkDisplayName(drink);
+                          return (
+                            <li
+                              key={drink.id}
+                              className={`gv-finder-row${
+                                alreadyAdded ? ' is-added' : ''
+                              }`}
+                            >
+                              <div className="gv-finder-row__info">
+                                <span className="gv-finder-row__title">
+                                  {title}
+                                </span>
+                                <span className="gv-finder-row__meta">
+                                  <span
+                                    className={`gv-cat gv-cat--${drink.category.toLowerCase()}`}
+                                  >
+                                    {getCategoryLabel(drink.category)}
+                                  </span>
+                                  {drink.style && <span>{drink.style}</span>}
+                                  {drink.abv !== null && (
+                                    <span>
+                                      {drink.abv.toLocaleString('pl-PL', {
+                                        maximumFractionDigits: 1,
+                                      })}
+                                      %
+                                    </span>
+                                  )}
+                                  {drink.price !== null && (
+                                    <span>
+                                      {drink.price.toLocaleString('pl-PL', {
+                                        maximumFractionDigits: 2,
+                                      })}{' '}
+                                      zł
+                                    </span>
+                                  )}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                className={`gv-finder-add-btn${
+                                  alreadyAdded ? ' is-added' : ''
+                                }`}
+                                onClick={() => addDrinkToSessionDraft(drink)}
+                                disabled={modalSaving || alreadyAdded}
+                              >
+                                {alreadyAdded ? (
+                                  <>
+                                    <Check size={14} aria-hidden="true" />
+                                    <span>Dodano</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Plus size={14} aria-hidden="true" />
+                                    <span>Dodaj</span>
+                                  </>
+                                )}
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
                 </div>
 
-                <div className="gv-field">
-                  <label htmlFor={`${formId}-notes`} className="gv-label">
-                    Notatka (opcjonalnie)
-                  </label>
-                  <textarea
-                    id={`${formId}-notes`}
-                    className="gv-textarea"
-                    rows={3}
-                    maxLength={500}
-                    placeholder="Kontekst spotkania, sposób podania, przekąski…"
-                    value={sessionNotes}
-                    onChange={(e: ChangeEvent<HTMLTextAreaElement>) =>
-                      setSessionNotes(e.target.value)
-                    }
-                    disabled={modalSaving}
-                  />
+                {/* Wybrane trunki w kolejności + cena w sesji */}
+                <div className="gv-selected-drinks">
+                  <div className="gv-selected-drinks__head">
+                    <span className="gv-selected-drinks__label">
+                      Wybrane trunki w sesji ({sessionDrinkDrafts.length})
+                    </span>
+                    {sessionDrinkDrafts.length >= 2 && (
+                      <button
+                        type="button"
+                        className="gv-mini-btn"
+                        onClick={handleShuffleSessionDrinks}
+                        disabled={modalSaving}
+                      >
+                        <Shuffle size={13} aria-hidden="true" />
+                        <span>Losuj kolejność</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {sessionDrinkDrafts.length === 0 ? (
+                    <p className="gv-selected-drinks__empty">
+                      Kliknij „+ Dodaj” przy wybranych trunkach powyżej, aby
+                      ułożyć listę degustacji.
+                    </p>
+                  ) : (
+                    <ol className="gv-selected-drinks__list">
+                      {sessionDrinkDrafts.map((draft, idx) => {
+                        const drinkObj = drinksById.get(draft.drinkId);
+                        const label = drinkObj
+                          ? formatDrinkDisplayName(drinkObj)
+                          : 'Wybrany trunek';
+                        return (
+                          <li
+                            key={draft.drinkId}
+                            className="gv-selected-drink-row"
+                          >
+                            <span className="gv-selected-drink-row__pos">
+                              #{idx + 1}
+                            </span>
+                            <span className="gv-selected-drink-row__name">
+                              {label}
+                            </span>
+                            <div className="gv-selected-drink-row__price-wrap">
+                              <input
+                                type="number"
+                                inputMode="decimal"
+                                min={0}
+                                step="0.01"
+                                className="gv-price-field"
+                                placeholder="Cena zł"
+                                aria-label={`Cena w sesji dla ${label} (zł)`}
+                                value={draft.price}
+                                onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                                  handleUpdateDraftPrice(
+                                    draft.drinkId,
+                                    e.target.value,
+                                  )
+                                }
+                                disabled={modalSaving}
+                              />
+                              <span className="gv-price-unit" aria-hidden="true">
+                                zł
+                              </span>
+                            </div>
+                            <div className="gv-selected-drink-row__controls">
+                              <button
+                                type="button"
+                                className="gv-order-btn"
+                                onClick={() => handleMoveSessionDrink(idx, -1)}
+                                disabled={modalSaving || idx === 0}
+                                aria-label={`Przesuń ${label} wyżej`}
+                              >
+                                <ChevronUp size={14} aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                className="gv-order-btn"
+                                onClick={() => handleMoveSessionDrink(idx, 1)}
+                                disabled={
+                                  modalSaving ||
+                                  idx === sessionDrinkDrafts.length - 1
+                                }
+                                aria-label={`Przesuń ${label} niżej`}
+                              >
+                                <ChevronDown size={14} aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                className="gv-order-btn gv-order-btn--danger"
+                                onClick={() =>
+                                  handleRemoveSessionDrink(draft.drinkId)
+                                }
+                                disabled={modalSaving}
+                                aria-label={`Usuń ${label} z sesji`}
+                              >
+                                <X size={14} aria-hidden="true" />
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  )}
                 </div>
 
                 {modalError && (
@@ -1233,13 +1613,95 @@ const GroupsView = ({
                   <button
                     type="submit"
                     className="gv-btn gv-btn--primary"
-                    disabled={modalSaving || sessionDrinkIds.length === 0}
+                    disabled={modalSaving || sessionDrinkDrafts.length === 0}
                   >
                     {modalSaving
                       ? 'Zapisywanie…'
                       : activeModal === 'edit-session'
                         ? 'Zapisz zmiany'
-                        : 'Utwórz degustację'}
+                        : 'Rozpocznij degustację'}
+                  </button>
+                </footer>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* --- Modal: Ustawienia grupy (dla twórcy) --------------------------- */}
+        {activeModal === 'group-settings' && details && (
+          <div className="gv-backdrop" onClick={handleBackdropClick}>
+            <div
+              className="gv-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={`${formId}-settings-title`}
+            >
+              <header className="gv-dialog__head">
+                <div>
+                  <h2 id={`${formId}-settings-title`} className="gv-dialog__title">
+                    Ustawienia grupy
+                  </h2>
+                  <p className="gv-dialog__sub">
+                    Zmień nazwę lub ustaw domyślną kategorię i tryb oceniania.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="gv-dialog__close"
+                  onClick={closeModal}
+                  disabled={modalSaving}
+                  aria-label="Zamknij okno"
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </header>
+
+              <form
+                className="gv-form"
+                onSubmit={handleSaveGroupSettings}
+                noValidate
+              >
+                <div className="gv-field">
+                  <label htmlFor={`${formId}-edit-gname`} className="gv-label">
+                    Nazwa grupy *
+                  </label>
+                  <input
+                    id={`${formId}-edit-gname`}
+                    type="text"
+                    className="gv-input"
+                    maxLength={60}
+                    value={newGroupName}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                      setNewGroupName(e.target.value)
+                    }
+                    disabled={modalSaving}
+                    required
+                  />
+                </div>
+
+                {renderGroupRulesFields()}
+
+                {modalError && (
+                  <p className="gv-error" role="alert">
+                    {modalError}
+                  </p>
+                )}
+
+                <footer className="gv-dialog__footer">
+                  <button
+                    type="button"
+                    className="gv-btn gv-btn--secondary"
+                    onClick={closeModal}
+                    disabled={modalSaving}
+                  >
+                    Anuluj
+                  </button>
+                  <button
+                    type="submit"
+                    className="gv-btn gv-btn--primary"
+                    disabled={modalSaving}
+                  >
+                    {modalSaving ? 'Zapisywanie…' : 'Zapisz ustawienia'}
                   </button>
                 </footer>
               </form>
@@ -1259,7 +1721,7 @@ const GroupsView = ({
               ? `Czy na pewno chcesz usunąć sesję „${
                   pendingDelete.session.title ||
                   (pendingDelete.session.drink
-                    ? formatDrinkTitle(pendingDelete.session.drink)
+                    ? formatDrinkDisplayName(pendingDelete.session.drink)
                     : 'tę sesję')
                 }”? Tej operacji nie można cofnąć.`
               : 'Czy na pewno chcesz usunąć swoją ocenę z tej sesji degustacyjnej?'
@@ -1418,6 +1880,21 @@ const GroupsView = ({
 
                 <h2 className="gv-group-card__name">{group.name}</h2>
 
+                {(group.default_category || group.default_mode) && (
+                  <div className="gv-group-rules-badges">
+                    {group.default_category && (
+                      <span className="gv-pill gv-pill--rule">
+                        {getCategoryLabel(group.default_category)}
+                      </span>
+                    )}
+                    {group.default_mode && (
+                      <span className="gv-pill gv-pill--rule">
+                        {getGroupModeLabel(group.default_mode)}
+                      </span>
+                    )}
+                  </div>
+                )}
+
                 {group.members.length > 0 && (
                   <p className="gv-group-card__members">
                     {group.members
@@ -1437,7 +1914,7 @@ const GroupsView = ({
         </ul>
       )}
 
-      {/* --- Modal: Utwórz grupę -------------------------------------------- */}
+      {/* --- Modal: Utwórz grupę (z opcjonalnymi zasadami) ------------------ */}
       {activeModal === 'create' && (
         <div className="gv-backdrop" onClick={handleBackdropClick}>
           <div
@@ -1486,6 +1963,8 @@ const GroupsView = ({
                   required
                 />
               </div>
+
+              {renderGroupRulesFields()}
 
               {modalError && (
                 <p className="gv-error" role="alert">

@@ -11,12 +11,17 @@ export interface GroupMemberRecord {
   avatar_url: string | null;
 }
 
+export type GroupDefaultCategory = 'beer' | 'whisky' | 'wine' | 'other' | null;
+export type GroupDefaultMode = 'simple' | 'pro' | null;
+
 export interface GroupRecord {
   id: string;
   name: string;
   invite_code: string;
   created_by: string | null;
   created_at: string;
+  default_category: GroupDefaultCategory;
+  default_mode: GroupDefaultMode;
   members: GroupMemberRecord[];
   memberCount: number;
 }
@@ -41,7 +46,13 @@ export interface SessionDrinkRecord {
   session_id: string;
   drink_id: string;
   position: number;
+  price: number | null;
   drink: DrinkRecord | null;
+}
+
+export interface SessionDrinkInput {
+  drinkId: string;
+  price?: number | null;
 }
 
 export interface TastingSessionRecord {
@@ -73,7 +84,7 @@ export interface SessionDetails {
 
 export interface NewSessionInput {
   groupId: string;
-  drinkIds: string[];
+  drinks: SessionDrinkInput[];
   title?: string;
   notes?: string;
   tastedAt?: string;
@@ -83,7 +94,13 @@ export interface UpdateSessionInput {
   title?: string;
   notes?: string;
   tastedAt?: string;
-  drinkIds?: string[];
+  drinks?: SessionDrinkInput[];
+}
+
+export interface GroupSettingsInput {
+  name?: string;
+  defaultCategory?: GroupDefaultCategory;
+  defaultMode?: GroupDefaultMode;
 }
 
 interface RawProfileJoin {
@@ -105,6 +122,8 @@ interface RawGroupRow {
   invite_code: string;
   created_by: string | null;
   created_at: string;
+  default_category?: string | null;
+  default_mode?: string | null;
 }
 
 interface RawDrinkJoin {
@@ -140,6 +159,7 @@ interface RawSessionDrinkRow {
   session_id: string;
   drink_id: string;
   position: number;
+  price?: number | string | null;
   drink: RawDrinkJoin | RawDrinkJoin[] | null;
 }
 
@@ -166,6 +186,38 @@ const toOptionalNumber = (value: unknown): number | null => {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
 };
+
+const normalizeDefaultCategory = (raw?: string | null): GroupDefaultCategory => {
+  if (!raw) return null;
+  const lower = raw.toLowerCase();
+  if (lower === 'beer' || lower === 'whisky' || lower === 'wine' || lower === 'other') {
+    return lower;
+  }
+  return null;
+};
+
+const normalizeDefaultMode = (raw?: string | null): GroupDefaultMode => {
+  if (raw === 'simple' || raw === 'pro') return raw;
+  return null;
+};
+
+const GROUPS_SELECT =
+  'id, name, invite_code, created_by, created_at, default_category, default_mode';
+
+const normalizeGroupRow = (
+  row: RawGroupRow,
+  members: GroupMemberRecord[],
+): GroupRecord => ({
+  id: row.id,
+  name: row.name,
+  invite_code: row.invite_code,
+  created_by: row.created_by,
+  created_at: row.created_at,
+  default_category: normalizeDefaultCategory(row.default_category),
+  default_mode: normalizeDefaultMode(row.default_mode),
+  members,
+  memberCount: members.length,
+});
 
 const normalizeDrink = (raw: RawDrinkJoin | null): DrinkRecord | null => {
   if (!raw) return null;
@@ -248,7 +300,7 @@ export const fetchMyGroups = async (user?: User): Promise<GroupRecord[]> => {
   const [groupsRes, membersRes] = await Promise.all([
     supabase
       .from('groups')
-      .select('id, name, invite_code, created_by, created_at')
+      .select(GROUPS_SELECT)
       .in('id', groupIds)
       .order('created_at', { ascending: false }),
     supabase
@@ -272,18 +324,17 @@ export const fetchMyGroups = async (user?: User): Promise<GroupRecord[]> => {
     else membersByGroup.set(member.group_id, [member]);
   }
 
-  return ((groupsRes.data ?? []) as RawGroupRow[]).map((group) => {
-    const members = membersByGroup.get(group.id) ?? [];
-    return {
-      ...group,
-      members,
-      memberCount: members.length,
-    };
-  });
+  return ((groupsRes.data ?? []) as RawGroupRow[]).map((group) =>
+    normalizeGroupRow(group, membersByGroup.get(group.id) ?? []),
+  );
 };
 
-/** Tworzy grupę z losowym `invite_code` i od razu dodaje twórcę do `group_members`. */
-export const createGroup = async (name: string, user?: User): Promise<GroupRecord> => {
+/** Tworzy grupę z losowym `invite_code`, opcjonalnymi zasadami i od razu dodaje twórcę do `group_members`. */
+export const createGroup = async (
+  name: string,
+  user?: User,
+  settings?: Omit<GroupSettingsInput, 'name'>,
+): Promise<GroupRecord> => {
   const trimmedName = name.trim();
   if (!trimmedName) {
     throw new Error('Podaj nazwę grupy.');
@@ -301,8 +352,10 @@ export const createGroup = async (name: string, user?: User): Promise<GroupRecor
         name: trimmedName,
         invite_code: inviteCode,
         created_by: currentUser.id,
+        default_category: settings?.defaultCategory ?? null,
+        default_mode: settings?.defaultMode ?? null,
       })
-      .select('id, name, invite_code, created_by, created_at')
+      .select(GROUPS_SELECT)
       .single();
 
     if (!error && data) {
@@ -336,10 +389,53 @@ export const createGroup = async (name: string, user?: User): Promise<GroupRecor
   if (full) return full;
 
   return {
-    ...createdGroup,
-    members: [],
+    ...normalizeGroupRow(createdGroup, []),
     memberCount: 1,
   };
+};
+
+/** Aktualizuje nazwę oraz opcjonalne zasady grupy (`default_category`, `default_mode`). */
+export const updateGroupSettings = async (
+  groupId: string,
+  settings: GroupSettingsInput,
+  user?: User,
+): Promise<GroupRecord> => {
+  const currentUser = await resolveCurrentUser(user);
+  const patch: Record<string, unknown> = {
+    default_category: settings.defaultCategory ?? null,
+    default_mode: settings.defaultMode ?? null,
+  };
+
+  if (settings.name !== undefined) {
+    const trimmed = settings.name.trim();
+    if (!trimmed) {
+      throw new Error('Nazwa grupy nie może być pusta.');
+    }
+    patch.name = trimmed;
+  }
+
+  const { data, error } = await supabase
+    .from('groups')
+    .update(patch)
+    .eq('id', groupId)
+    .eq('created_by', currentUser.id)
+    .select(GROUPS_SELECT)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Nie udało się zapisać ustawień grupy: ${error.message}`);
+  }
+  if (!data) {
+    throw new Error(
+      'Nie udało się zapisać ustawień grupy (brak uprawnień lub polityki UPDATE RLS).',
+    );
+  }
+
+  const myGroups = await fetchMyGroups(currentUser);
+  const full = myGroups.find((g) => g.id === groupId);
+  if (full) return full;
+
+  return normalizeGroupRow(data as RawGroupRow, []);
 };
 
 /** Szuka grupy po `invite_code` (bez względu na wielkość liter) i dodaje użytkownika do `group_members`. */
@@ -357,7 +453,7 @@ export const joinGroupByCode = async (
 
   const { data: groupRow, error: findError } = await supabase
     .from('groups')
-    .select('id, name, invite_code, created_by, created_at')
+    .select(GROUPS_SELECT)
     .ilike('invite_code', code)
     .maybeSingle();
 
@@ -385,7 +481,7 @@ export const joinGroupByCode = async (
   const myGroups = await fetchMyGroups(currentUser);
   const full = myGroups.find((g) => g.id === groupRow.id);
   return {
-    group: full ?? { ...(groupRow as RawGroupRow), members: [], memberCount: 1 },
+    group: full ?? { ...normalizeGroupRow(groupRow as RawGroupRow, []), memberCount: 1 },
     alreadyMember,
   };
 };
@@ -407,6 +503,7 @@ const SESSION_DRINK_SELECT = `
   session_id,
   drink_id,
   position,
+  price,
   drink:drinks (
     id,
     category,
@@ -428,6 +525,7 @@ const normalizeSessionDrink = (row: RawSessionDrinkRow): SessionDrinkRecord => (
   session_id: row.session_id,
   drink_id: row.drink_id,
   position: Number(row.position) || 0,
+  price: toOptionalNumber(row.price),
   drink: normalizeDrink(unwrapSingle(row.drink)),
 });
 
@@ -443,6 +541,7 @@ const buildFallbackSessionDrinks = (
       session_id: sessionId,
       drink_id: drinkId,
       position: 1,
+      price: drink.price ?? null,
       drink,
     },
   ];
@@ -475,21 +574,27 @@ const fetchSessionDrinksMap = async (
   return map;
 };
 
-/** Zapisuje kolejność i listę trunków sesji w `session_drinks`. */
+/** Zapisuje kolejność, listę trunków i wspólne ceny sesji w `session_drinks`. */
 export const saveSessionDrinks = async (
   sessionId: string,
-  drinkIds: string[],
+  items: SessionDrinkInput[],
 ): Promise<SessionDrinkRecord[]> => {
-  const uniqueIds: string[] = [];
+  const uniqueItems: SessionDrinkInput[] = [];
   const seen = new Set<string>();
-  for (const id of drinkIds) {
-    if (id && !seen.has(id)) {
-      seen.add(id);
-      uniqueIds.push(id);
+  for (const item of items) {
+    if (item.drinkId && !seen.has(item.drinkId)) {
+      seen.add(item.drinkId);
+      uniqueItems.push({
+        drinkId: item.drinkId,
+        price:
+          typeof item.price === 'number' && Number.isFinite(item.price) && item.price >= 0
+            ? item.price
+            : null,
+      });
     }
   }
 
-  if (uniqueIds.length === 0) {
+  if (uniqueItems.length === 0) {
     throw new Error('Sesja musi zawierać co najmniej jeden trunek.');
   }
 
@@ -502,10 +607,11 @@ export const saveSessionDrinks = async (
     throw new Error(`Nie udało się zaktualizować listy trunków sesji: ${deleteErr.message}`);
   }
 
-  const rows = uniqueIds.map((drinkId, index) => ({
+  const rows = uniqueItems.map((item, index) => ({
     session_id: sessionId,
-    drink_id: drinkId,
+    drink_id: item.drinkId,
     position: index + 1,
+    price: item.price ?? null,
   }));
 
   const { data, error: insertErr } = await supabase
@@ -521,10 +627,52 @@ export const saveSessionDrinks = async (
   // Zaktualizuj główny drink_id w tasting_sessions (best-effort dla zgodności wstecznej)
   await supabase
     .from('tasting_sessions')
-    .update({ drink_id: uniqueIds[0] })
+    .update({ drink_id: uniqueItems[0].drinkId })
     .eq('id', sessionId);
 
   return ((data ?? []) as RawSessionDrinkRow[]).map(normalizeSessionDrink);
+};
+
+/** Aktualizuje wspólną cenę trunku w sesji (`session_drinks.price`). */
+export const updateSessionDrinkPrice = async (
+  sessionDrinkId: string,
+  sessionId: string,
+  drinkId: string,
+  price: number | null,
+): Promise<SessionDrinkRecord | null> => {
+  const normalizedPrice =
+    typeof price === 'number' && Number.isFinite(price) && price >= 0 ? price : null;
+
+  if (sessionDrinkId.startsWith('legacy-')) {
+    const { data, error } = await supabase
+      .from('session_drinks')
+      .insert({
+        session_id: sessionId,
+        drink_id: drinkId,
+        position: 1,
+        price: normalizedPrice,
+      })
+      .select(SESSION_DRINK_SELECT)
+      .single();
+
+    if (error) {
+      throw new Error(`Nie udało się zapisać ceny w sesji: ${error.message}`);
+    }
+    return normalizeSessionDrink(data as RawSessionDrinkRow);
+  }
+
+  const { data, error } = await supabase
+    .from('session_drinks')
+    .update({ price: normalizedPrice })
+    .eq('id', sessionDrinkId)
+    .select(SESSION_DRINK_SELECT)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Nie udało się zaktualizować ceny w sesji: ${error.message}`);
+  }
+
+  return data ? normalizeSessionDrink(data as RawSessionDrinkRow) : null;
 };
 
 const SESSION_SELECT = `
@@ -562,7 +710,7 @@ export const fetchGroupDetails = async (groupId: string): Promise<GroupDetails> 
   const [groupRes, membersRes, sessionsRes] = await Promise.all([
     supabase
       .from('groups')
-      .select('id, name, invite_code, created_by, created_at')
+      .select(GROUPS_SELECT)
       .eq('id', groupId)
       .single(),
     supabase
@@ -659,11 +807,7 @@ export const fetchGroupDetails = async (groupId: string): Promise<GroupDetails> 
   });
 
   const groupRow = groupRes.data as RawGroupRow;
-  const group: GroupRecord = {
-    ...groupRow,
-    members,
-    memberCount: members.length,
-  };
+  const group: GroupRecord = normalizeGroupRow(groupRow, members);
 
   return { group, members, sessions };
 };
@@ -685,13 +829,20 @@ export const fetchSessionDetails = async (
   };
 };
 
-/** Tworzy nowy post / sesję degustacyjną w grupie (z wieloma trunkami w `session_drinks`). */
+/** Tworzy nowy post / sesję degustacyjną w grupie (z wieloma trunkami i cenami w `session_drinks`). */
 export const createTastingSession = async (
   input: NewSessionInput,
   user?: User,
 ): Promise<TastingSessionRecord> => {
-  const uniqueDrinkIds = Array.from(new Set(input.drinkIds.filter(Boolean)));
-  if (uniqueDrinkIds.length === 0) {
+  const uniqueDrinks: SessionDrinkInput[] = [];
+  const seen = new Set<string>();
+  for (const item of input.drinks) {
+    if (item.drinkId && !seen.has(item.drinkId)) {
+      seen.add(item.drinkId);
+      uniqueDrinks.push(item);
+    }
+  }
+  if (uniqueDrinks.length === 0) {
     throw new Error('Wybierz co najmniej jeden trunek do sesji degustacyjnej.');
   }
 
@@ -702,7 +853,7 @@ export const createTastingSession = async (
     .from('tasting_sessions')
     .insert({
       group_id: input.groupId,
-      drink_id: uniqueDrinkIds[0],
+      drink_id: uniqueDrinks[0].drinkId,
       title: input.title?.trim() || null,
       notes: input.notes?.trim() || null,
       tasted_at: input.tastedAt || new Date().toISOString().slice(0, 10),
@@ -719,7 +870,7 @@ export const createTastingSession = async (
   const author = unwrapSingle(row.author);
   const primaryDrink = normalizeDrink(unwrapSingle(row.drink));
 
-  const savedDrinks = await saveSessionDrinks(row.id, uniqueDrinkIds);
+  const savedDrinks = await saveSessionDrinks(row.id, uniqueDrinks);
 
   return {
     id: row.id,
@@ -740,26 +891,32 @@ export const createTastingSession = async (
   };
 };
 
-/** Edycja tytułu, daty, notatki oraz listy trunków sesji degustacyjnej. */
+/** Edycja tytułu, daty, notatki oraz listy trunków (z cenami) sesji degustacyjnej. */
 export const updateTastingSession = async (
   sessionId: string,
   payload: UpdateSessionInput,
   user?: User,
 ): Promise<Omit<TastingSessionRecord, 'ratings'>> => {
   const currentUser = await resolveCurrentUser(user);
-  const uniqueDrinkIds = payload.drinkIds
-    ? Array.from(new Set(payload.drinkIds.filter(Boolean)))
+  const uniqueDrinks: SessionDrinkInput[] | undefined = payload.drinks
+    ? payload.drinks.filter((item, index, arr) => {
+        if (!item.drinkId) return false;
+        return arr.findIndex((other) => other.drinkId === item.drinkId) === index;
+      })
     : undefined;
 
-  const patch: Record<string, unknown> = {
-    title: payload.title?.trim() || null,
-    notes: payload.notes?.trim() || null,
-  };
+  const patch: Record<string, unknown> = {};
+  if (payload.title !== undefined) {
+    patch.title = payload.title.trim() || null;
+  }
+  if (payload.notes !== undefined) {
+    patch.notes = payload.notes.trim() || null;
+  }
   if (payload.tastedAt) {
     patch.tasted_at = payload.tastedAt;
   }
-  if (uniqueDrinkIds && uniqueDrinkIds.length > 0) {
-    patch.drink_id = uniqueDrinkIds[0];
+  if (uniqueDrinks && uniqueDrinks.length > 0) {
+    patch.drink_id = uniqueDrinks[0].drinkId;
   }
 
   const { data, error } = await supabase
@@ -784,8 +941,8 @@ export const updateTastingSession = async (
   const primaryDrink = normalizeDrink(unwrapSingle(row.drink));
 
   let resolvedDrinks: SessionDrinkRecord[];
-  if (uniqueDrinkIds && uniqueDrinkIds.length > 0) {
-    resolvedDrinks = await saveSessionDrinks(sessionId, uniqueDrinkIds);
+  if (uniqueDrinks && uniqueDrinks.length > 0) {
+    resolvedDrinks = await saveSessionDrinks(sessionId, uniqueDrinks);
   } else {
     const map = await fetchSessionDrinksMap([sessionId]);
     const existing = map.get(sessionId);

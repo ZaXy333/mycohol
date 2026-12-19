@@ -22,6 +22,23 @@ export const getCategoryLabel = (category: string): string => {
   return found ? found.label : category;
 };
 
+/**
+ * Zwraca czytelną nazwę trunku bez duplikowania marki, jeśli `name`
+ * już zaczyna się od `brand` (np. marka "Tyskie", nazwa "Tyskie Gronie").
+ */
+export const formatDrinkDisplayName = (drink: {
+  brand?: string | null;
+  name: string;
+}): string => {
+  const name = drink.name.trim();
+  const brand = drink.brand?.trim() ?? '';
+  if (!brand) return name;
+  if (name.toLowerCase().startsWith(brand.toLowerCase())) {
+    return name;
+  }
+  return `${brand} ${name}`;
+};
+
 export interface DrinkRecord {
   id: string;
   category: string;

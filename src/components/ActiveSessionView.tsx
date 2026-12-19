@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { ChangeEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import type { ChangeEvent, FormEvent } from 'react';
 import type { User } from '@supabase/supabase-js';
 import {
   ArrowLeft,
@@ -19,6 +19,7 @@ import {
 import {
   createRating,
   fetchUserRatingForDrink,
+  formatDrinkDisplayName,
   getCategoryLabel,
   toScoringDrink,
   type DrinkRecord,
@@ -27,7 +28,9 @@ import {
 import {
   fetchSessionDetails,
   saveSessionDrinks,
+  updateSessionDrinkPrice,
   type SessionDetails,
+  type SessionDrinkInput,
   type SessionDrinkRecord,
 } from '../lib/groups';
 import { formatDatePl } from '../utils/date';
@@ -57,11 +60,8 @@ export interface ActiveSessionViewProps {
   onNotify: (message: string) => void;
 }
 
-const formatDrinkLabel = (drink: DrinkRecord): string =>
-  drink.brand ? `${drink.brand} ${drink.name}` : drink.name;
-
-const shuffleIds = (ids: string[]): string[] => {
-  const copy = [...ids];
+const shuffleItems = <T,>(items: T[]): T[] => {
+  const copy = [...items];
   for (let i = copy.length - 1; i > 0; i -= 1) {
     const j = Math.floor(Math.random() * (i + 1));
     const tmp = copy[i];
@@ -69,6 +69,14 @@ const shuffleIds = (ids: string[]): string[] => {
     copy[j] = tmp;
   }
   return copy;
+};
+
+const parsePriceInput = (raw: string): number | null | 'invalid' => {
+  const trimmed = raw.trim().replace(',', '.');
+  if (trimmed === '') return null;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0) return 'invalid';
+  return round(parsed, 2);
 };
 
 const ActiveSessionView = ({
@@ -82,6 +90,7 @@ const ActiveSessionView = ({
   onRatingsChanged,
   onNotify,
 }: ActiveSessionViewProps) => {
+  const priceInputId = useId();
   const [details, setDetails] = useState<SessionDetails | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -96,6 +105,14 @@ const ActiveSessionView = ({
   const [reordering, setReordering] = useState(false);
   const [reorderError, setReorderError] = useState<string | null>(null);
   const [drinkToAddId, setDrinkToAddId] = useState('');
+  const [drinkToAddPrice, setDrinkToAddPrice] = useState('');
+
+  const [priceDraftState, setPriceDraftState] = useState<{
+    key: string;
+    value: string;
+  } | null>(null);
+  const [savingPrice, setSavingPrice] = useState(false);
+  const [priceError, setPriceError] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -149,6 +166,25 @@ const ActiveSessionView = ({
   const activeItem = activeIndex >= 0 ? orderedItems[activeIndex] : null;
   const activeDrink = activeItem?.drink ?? null;
 
+  const activePriceKey = activeItem
+    ? `${activeItem.id}:${activeItem.price ?? ''}`
+    : '';
+  const serverPriceText =
+    activeItem?.price !== null && activeItem?.price !== undefined
+      ? String(activeItem.price)
+      : '';
+  const priceDraft =
+    priceDraftState && priceDraftState.key === activePriceKey
+      ? priceDraftState.value
+      : serverPriceText;
+
+  const effectivePrice = useMemo<number | null>(() => {
+    if (activeItem?.price !== null && activeItem?.price !== undefined) {
+      return activeItem.price;
+    }
+    return activeDrink?.price ?? null;
+  }, [activeItem, activeDrink]);
+
   const existingRating =
     activeDrink && existingRatingLookup?.drinkId === activeDrink.id
       ? existingRatingLookup.rating
@@ -194,20 +230,29 @@ const ActiveSessionView = ({
 
   const availableDrinksToAdd = useMemo(() => {
     const existingIds = new Set(orderedItems.map((item) => item.drink_id));
+    const defaultCat = details?.group.default_category ?? null;
     return [...allDrinks]
       .filter((d) => !existingIds.has(d.id))
-      .sort((a, b) =>
-        formatDrinkLabel(a).localeCompare(formatDrinkLabel(b), 'pl-PL'),
-      );
-  }, [allDrinks, orderedItems]);
+      .sort((a, b) => {
+        if (defaultCat) {
+          const aMatch = a.category.toLowerCase() === defaultCat ? 0 : 1;
+          const bMatch = b.category.toLowerCase() === defaultCat ? 0 : 1;
+          if (aMatch !== bMatch) return aMatch - bMatch;
+        }
+        return formatDrinkDisplayName(a).localeCompare(
+          formatDrinkDisplayName(b),
+          'pl-PL',
+        );
+      });
+  }, [allDrinks, orderedItems, details?.group.default_category]);
 
-  const persistDrinkOrder = useCallback(
-    async (nextIds: string[], successMessage?: string) => {
+  const persistDrinkItems = useCallback(
+    async (nextItems: SessionDrinkInput[], successMessage?: string) => {
       if (!details) return;
       setReordering(true);
       setReorderError(null);
       try {
-        const savedDrinks = await saveSessionDrinks(details.session.id, nextIds);
+        const savedDrinks = await saveSessionDrinks(details.session.id, nextItems);
         setDetails((prev) =>
           prev
             ? {
@@ -238,30 +283,111 @@ const ActiveSessionView = ({
 
   const handleShuffle = () => {
     if (orderedItems.length < 2 || reordering) return;
-    const currentIds = orderedItems.map((item) => item.drink_id);
-    let nextIds = shuffleIds(currentIds);
-    // Jeśli przy 2+ elementach wyszło identycznie, spróbuj jeszcze raz
-    if (nextIds.every((id, idx) => id === currentIds[idx])) {
-      nextIds = [...currentIds.slice(1), currentIds[0]];
+    const currentItems: SessionDrinkInput[] = orderedItems.map((item) => ({
+      drinkId: item.drink_id,
+      price: item.price,
+    }));
+    let nextItems = shuffleItems(currentItems);
+    if (nextItems.every((item, idx) => item.drinkId === currentItems[idx].drinkId)) {
+      nextItems = [...currentItems.slice(1), currentItems[0]];
     }
-    void persistDrinkOrder(nextIds, 'Wylosowano nową kolejność trunków w sesji.');
+    void persistDrinkItems(nextItems, 'Wylosowano nową kolejność trunków w sesji.');
   };
 
   const handleMove = (index: number, direction: -1 | 1) => {
     const target = index + direction;
     if (target < 0 || target >= orderedItems.length || reordering) return;
-    const nextIds = orderedItems.map((item) => item.drink_id);
-    const tmp = nextIds[index];
-    nextIds[index] = nextIds[target];
-    nextIds[target] = tmp;
-    void persistDrinkOrder(nextIds);
+    const nextItems: SessionDrinkInput[] = orderedItems.map((item) => ({
+      drinkId: item.drink_id,
+      price: item.price,
+    }));
+    const tmp = nextItems[index];
+    nextItems[index] = nextItems[target];
+    nextItems[target] = tmp;
+    void persistDrinkItems(nextItems);
+  };
+
+  const handleSelectDrinkToAdd = (nextId: string) => {
+    setDrinkToAddId(nextId);
+    const found = allDrinks.find((d) => d.id === nextId);
+    setDrinkToAddPrice(
+      found?.price !== null && found?.price !== undefined
+        ? String(found.price)
+        : '',
+    );
   };
 
   const handleAddDrinkToQueue = () => {
     if (!drinkToAddId || reordering) return;
-    const nextIds = [...orderedItems.map((item) => item.drink_id), drinkToAddId];
+    const parsedPrice = parsePriceInput(drinkToAddPrice);
+    if (parsedPrice === 'invalid') {
+      setReorderError('Cena trunku musi być poprawną liczbą większą lub równą 0.');
+      return;
+    }
+
+    const nextItems: SessionDrinkInput[] = [
+      ...orderedItems.map((item) => ({
+        drinkId: item.drink_id,
+        price: item.price,
+      })),
+      { drinkId: drinkToAddId, price: parsedPrice },
+    ];
     setDrinkToAddId('');
-    void persistDrinkOrder(nextIds, 'Dodano trunek do sesji degustacyjnej.');
+    setDrinkToAddPrice('');
+    void persistDrinkItems(nextItems, 'Dodano trunek do sesji degustacyjnej.');
+  };
+
+  const handleSaveSharedPrice = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!details || !activeItem || !activeDrink || savingPrice) return;
+    setPriceError(null);
+
+    const parsed = parsePriceInput(priceDraft);
+    if (parsed === 'invalid') {
+      setPriceError('Podaj poprawną cenę (liczbę ≥ 0).');
+      return;
+    }
+
+    setSavingPrice(true);
+    try {
+      const updated = await updateSessionDrinkPrice(
+        activeItem.id,
+        details.session.id,
+        activeDrink.id,
+        parsed,
+      );
+      setDetails((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          session: {
+            ...prev.session,
+            drinks: prev.session.drinks.map((item) =>
+              item.drink_id === activeDrink.id
+                ? (updated ?? { ...item, price: parsed })
+                : item,
+            ),
+          },
+        };
+      });
+      setPriceDraftState(null);
+      onRatingsChanged();
+      onNotify(
+        parsed !== null
+          ? `Ustawiono wspólną cenę: ${parsed.toLocaleString('pl-PL', {
+              maximumFractionDigits: 2,
+            })} zł.`
+          : 'Wyczyszczono wspólną cenę w sesji.',
+      );
+    } catch (err) {
+      setPriceError(
+        err instanceof Error
+          ? err.message
+          : 'Nie udało się zapisać wspólnej ceny.',
+      );
+    } finally {
+      setSavingPrice(false);
+    }
   };
 
   const handleSaveRating = async (value: RatingFormValue) => {
@@ -280,8 +406,8 @@ const ActiveSessionView = ({
       });
       onNotify(
         result.updated
-          ? `Zaktualizowano ocenę dla „${formatDrinkLabel(activeDrink)}” (${formattedScore} / 100).`
-          : `Zapisano ocenę dla „${formatDrinkLabel(activeDrink)}” (${formattedScore} / 100).`,
+          ? `Zaktualizowano ocenę dla „${formatDrinkDisplayName(activeDrink)}” (${formattedScore} / 100).`
+          : `Zapisano ocenę dla „${formatDrinkDisplayName(activeDrink)}” (${formattedScore} / 100).`,
       );
       setReloadTick((prev) => prev + 1);
       onRatingsChanged();
@@ -308,11 +434,19 @@ const ActiveSessionView = ({
     };
   }, [existingRating]);
 
+  const scoringDrink = useMemo(() => {
+    if (!activeDrink) return null;
+    return {
+      ...toScoringDrink(activeDrink),
+      price: effectivePrice,
+    };
+  }, [activeDrink, effectivePrice]);
+
   const handleMinimizeClick = () => {
     if (!details) return;
     const sessionLabel =
       details.session.title ||
-      (activeDrink ? formatDrinkLabel(activeDrink) : 'Sesja degustacyjna');
+      (activeDrink ? formatDrinkDisplayName(activeDrink) : 'Sesja degustacyjna');
     onMinimize({
       sessionId: details.session.id,
       groupId: details.group.id,
@@ -364,7 +498,8 @@ const ActiveSessionView = ({
 
   const sessionTitle =
     details.session.title ||
-    (activeDrink ? formatDrinkLabel(activeDrink) : 'Sesja degustacyjna');
+    (activeDrink ? formatDrinkDisplayName(activeDrink) : 'Sesja degustacyjna');
+  const priceChanged = priceDraft.trim() !== serverPriceText.trim();
 
   return (
     <section className="asv" aria-labelledby="asv-heading">
@@ -401,6 +536,13 @@ const ActiveSessionView = ({
             <Users size={13} aria-hidden="true" />
             <span>{details.members.length} os.</span>
           </span>
+          {details.group.default_mode && (
+            <span className="asv-pill">
+              {details.group.default_mode === 'simple'
+                ? 'Tylko tryb prosty'
+                : 'Tylko tryb Pro'}
+            </span>
+          )}
         </div>
 
         <h1 id="asv-heading" className="asv-title">
@@ -460,6 +602,7 @@ const ActiveSessionView = ({
                     1,
                   )
                 : null;
+            const itemPrice = item.price ?? drink.price;
 
             return (
               <li
@@ -472,16 +615,22 @@ const ActiveSessionView = ({
                   onClick={() => {
                     setSelectedDrinkId(item.drink_id);
                     setSubmitError(null);
+                    setPriceError(null);
                   }}
                 >
                   <span className="asv-queue-item__pos">#{idx + 1}</span>
                   <span className="asv-queue-item__info">
                     <span className="asv-queue-item__title">
-                      {formatDrinkLabel(drink)}
+                      {formatDrinkDisplayName(drink)}
                     </span>
                     <span className="asv-queue-item__sub">
                       {getCategoryLabel(drink.category)}
                       {drink.style ? ` · ${drink.style}` : ''}
+                      {itemPrice !== null
+                        ? ` · ${itemPrice.toLocaleString('pl-PL', {
+                            maximumFractionDigits: 2,
+                          })} zł`
+                        : ''}
                       {' · '}
                       {drinkRatings.length}/{details.members.length} ocen
                       {avgScore !== null
@@ -508,7 +657,7 @@ const ActiveSessionView = ({
                       className="asv-icon-btn"
                       onClick={() => handleMove(idx, -1)}
                       disabled={idx === 0 || reordering}
-                      aria-label={`Przesuń ${formatDrinkLabel(drink)} wyżej`}
+                      aria-label={`Przesuń ${formatDrinkDisplayName(drink)} wyżej`}
                     >
                       <ChevronUp size={15} aria-hidden="true" />
                     </button>
@@ -517,7 +666,7 @@ const ActiveSessionView = ({
                       className="asv-icon-btn"
                       onClick={() => handleMove(idx, 1)}
                       disabled={idx === orderedItems.length - 1 || reordering}
-                      aria-label={`Przesuń ${formatDrinkLabel(drink)} niżej`}
+                      aria-label={`Przesuń ${formatDrinkDisplayName(drink)} niżej`}
                     >
                       <ChevronDown size={15} aria-hidden="true" />
                     </button>
@@ -535,18 +684,32 @@ const ActiveSessionView = ({
               aria-label="Dodaj kolejny trunek do sesji"
               value={drinkToAddId}
               onChange={(e: ChangeEvent<HTMLSelectElement>) =>
-                setDrinkToAddId(e.target.value)
+                handleSelectDrinkToAdd(e.target.value)
               }
               disabled={reordering}
             >
               <option value="">Dodaj kolejny trunek do kolejki…</option>
               {availableDrinksToAdd.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {formatDrinkLabel(d)} ({getCategoryLabel(d.category)}
+                  {formatDrinkDisplayName(d)} ({getCategoryLabel(d.category)}
                   {d.style ? ` · ${d.style}` : ''})
                 </option>
               ))}
             </select>
+            <input
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="0.01"
+              className="asv-price-input"
+              placeholder="Cena (zł)"
+              aria-label="Cena dodawanego trunku w zł"
+              value={drinkToAddPrice}
+              onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                setDrinkToAddPrice(e.target.value)
+              }
+              disabled={reordering || !drinkToAddId}
+            />
             <button
               type="button"
               className="asv-btn asv-btn--secondary asv-btn--compact"
@@ -560,8 +723,8 @@ const ActiveSessionView = ({
         )}
       </section>
 
-      {/* --- Bieżący trunek: status ocen grupy + formularz oceny ------------ */}
-      {activeDrink && (
+      {/* --- Bieżący trunek: wspólna cena + status ocen + formularz --------- */}
+      {activeDrink && activeItem && scoringDrink && (
         <>
           <section className="asv-card asv-stage" aria-label="Bieżący trunek">
             <div className="asv-stage__top">
@@ -572,7 +735,7 @@ const ActiveSessionView = ({
                   {activeDrink.style ? ` · ${activeDrink.style}` : ''}
                 </p>
                 <h2 className="asv-stage__title">
-                  {formatDrinkLabel(activeDrink)}
+                  {formatDrinkDisplayName(activeDrink)}
                 </h2>
               </div>
 
@@ -606,7 +769,7 @@ const ActiveSessionView = ({
 
             {(activeDrink.serving ||
               activeDrink.abv !== null ||
-              activeDrink.price !== null) && (
+              effectivePrice !== null) && (
               <ul className="asv-stage__meta">
                 {activeDrink.serving && (
                   <li>
@@ -624,11 +787,11 @@ const ActiveSessionView = ({
                     </strong>
                   </li>
                 )}
-                {activeDrink.price !== null && (
+                {effectivePrice !== null && (
                   <li>
-                    Cena:{' '}
+                    Cena do Jakość/cena:{' '}
                     <strong>
-                      {activeDrink.price.toLocaleString('pl-PL', {
+                      {effectivePrice.toLocaleString('pl-PL', {
                         maximumFractionDigits: 2,
                       })}{' '}
                       zł
@@ -637,6 +800,57 @@ const ActiveSessionView = ({
                 )}
               </ul>
             )}
+
+            {/* Wspólna cena w degustacji grupowej (session_drinks.price) */}
+            <form
+              className="asv-shared-price"
+              onSubmit={handleSaveSharedPrice}
+              noValidate
+            >
+              <label htmlFor={priceInputId} className="asv-shared-price__label">
+                Wspólna cena w sesji (zł)
+              </label>
+              <div className="asv-shared-price__controls">
+                <input
+                  id={priceInputId}
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  step="0.01"
+                  className="asv-price-input"
+                  placeholder={
+                    activeDrink.price !== null
+                      ? `z bazy: ${activeDrink.price}`
+                      : 'np. 12.99'
+                  }
+                  value={priceDraft}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                    setPriceError(null);
+                    setPriceDraftState({
+                      key: activePriceKey,
+                      value: e.target.value,
+                    });
+                  }}
+                  disabled={savingPrice}
+                />
+                <button
+                  type="submit"
+                  className="asv-btn asv-btn--secondary asv-btn--compact"
+                  disabled={savingPrice || !priceChanged}
+                >
+                  {savingPrice ? 'Zapisywanie…' : 'Zapisz cenę'}
+                </button>
+              </div>
+              <p className="asv-shared-price__hint">
+                Cenę wpisuje jedna osoba — aktualizuje się u wszystkich uczestników i
+                automatycznie przelicza Jakość / cena.
+              </p>
+              {priceError && (
+                <p className="asv-error" role="alert">
+                  {priceError}
+                </p>
+              )}
+            </form>
 
             {/* Status kto już ocenił bieżący trunek */}
             <div className="asv-members-status">
@@ -724,8 +938,9 @@ const ActiveSessionView = ({
               </div>
             ) : (
               <RatingForm
-                key={`session-${details.session.id}-drink-${activeDrink.id}-existing-${existingRating?.id ?? 'new'}-${existingRating?.created_at ?? ''}`}
-                drink={toScoringDrink(activeDrink)}
+                key={`session-${details.session.id}-drink-${activeDrink.id}-mode-${details.group.default_mode ?? 'any'}-existing-${existingRating?.id ?? 'new'}-${existingRating?.created_at ?? ''}`}
+                drink={scoringDrink}
+                forcedMode={details.group.default_mode}
                 initialData={initialFormData}
                 submitLabel={
                   existingRating ? 'Zaktualizuj ocenę' : 'Zapisz ocenę w sesji'

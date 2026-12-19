@@ -18,7 +18,7 @@ import AppNav, { type AppTab } from './components/AppNav';
 import AuthScreen from './components/AuthScreen';
 import BarView from './components/BarView';
 import DrinksList from './components/DrinksList';
-import GroupsView from './components/GroupsView';
+import GroupsView, { type OpenAddDrinkOptions } from './components/GroupsView';
 import Leaderboard from './components/Leaderboard';
 import ProfileView from './components/ProfileView';
 import RatingForm, {
@@ -38,14 +38,17 @@ import {
   deleteDrink,
   fetchDrinks,
   fetchUserRatingForDrink,
+  formatDrinkDisplayName,
   getCategoryLabel,
   toScoringDrink,
   updateRating,
+  type DrinkCategory,
   type DrinkRecord,
   type ExistingUserRating,
 } from './lib/drinks';
 import {
   normalizeInviteCode,
+  type GroupDefaultMode,
   type SessionRatingRecord,
   type TastingSessionRecord,
 } from './lib/groups';
@@ -66,6 +69,7 @@ interface RatingSessionContext {
   sessionId: string;
   groupName: string;
   sessionTitle: string | null;
+  forcedMode?: GroupDefaultMode;
 }
 
 interface EditingRatingState {
@@ -81,7 +85,7 @@ interface ToastNotice {
 const MINIMIZED_SESSION_STORAGE_KEY = 'mycohol.minimizedSession';
 
 const formatDrinkLabel = (drink: DrinkRecord): string =>
-  drink.brand ? `${drink.brand} ${drink.name}` : drink.name;
+  formatDrinkDisplayName(drink);
 
 const BACK_LABELS: Record<AppTab, string> = {
   base: 'Wróć do bazy trunków',
@@ -158,6 +162,12 @@ function App() {
   } | null>(null);
 
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [addDrinkDefaultCategory, setAddDrinkDefaultCategory] = useState<
+    DrinkCategory | undefined
+  >(undefined);
+  const onDrinkCreatedCallbackRef = useRef<((drink: DrinkRecord) => void) | null>(
+    null,
+  );
   const [editingDrink, setEditingDrink] = useState<DrinkRecord | null>(null);
   const [deletingDrinkId, setDeletingDrinkId] = useState<string | null>(null);
   const [drinkActionError, setDrinkActionError] = useState<string | null>(null);
@@ -256,6 +266,11 @@ function App() {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'session_drinks' },
+        triggerRatingsRefresh,
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'groups' },
         triggerRatingsRefresh,
       )
       .on(
@@ -703,6 +718,7 @@ function App() {
     rating: SessionRatingRecord,
     tastingSession: TastingSessionRecord,
     groupName: string,
+    forcedMode?: GroupDefaultMode,
   ) => {
     const targetDrink =
       tastingSession.drinks.find((d) => d.drink_id === rating.drink_id)?.drink ??
@@ -713,6 +729,7 @@ function App() {
       sessionId: tastingSession.id,
       groupName,
       sessionTitle: tastingSession.title,
+      forcedMode: forcedMode ?? null,
     });
     setEditingRating({
       id: rating.id,
@@ -744,27 +761,37 @@ function App() {
     });
   };
 
-  const handleOpenAddDrink = () => {
+  const handleOpenAddDrink = (options?: OpenAddDrinkOptions) => {
     setEditingDrink(null);
     setDrinkActionError(null);
+    setAddDrinkDefaultCategory(options?.defaultCategory);
+    onDrinkCreatedCallbackRef.current = options?.onCreated ?? null;
     setAddModalOpen(true);
   };
 
   const handleOpenEditDrink = (drink: DrinkRecord) => {
     setEditingDrink(drink);
     setDrinkActionError(null);
+    setAddDrinkDefaultCategory(undefined);
+    onDrinkCreatedCallbackRef.current = null;
     setAddModalOpen(true);
   };
 
   const handleCloseDrinkModal = () => {
     setAddModalOpen(false);
     setEditingDrink(null);
+    setAddDrinkDefaultCategory(undefined);
+    onDrinkCreatedCallbackRef.current = null;
   };
 
   const handleDrinkCreated = (created: DrinkRecord) => {
     setDrinks((prev) => [created, ...prev]);
+    const callback = onDrinkCreatedCallbackRef.current;
+    onDrinkCreatedCallbackRef.current = null;
+    setAddDrinkDefaultCategory(undefined);
     setAddModalOpen(false);
     setEditingDrink(null);
+    callback?.(created);
     showNotice(`Dodano trunek „${formatDrinkLabel(created)}” do katalogu.`);
   };
 
@@ -1065,8 +1092,9 @@ function App() {
               </div>
             ) : (
               <RatingForm
-                key={`${selectedDrink.id}-${ratingSessionContext?.sessionId ?? 'solo'}-${editingRating?.id ?? existingSoloRating?.id ?? 'new'}`}
+                key={`${selectedDrink.id}-${ratingSessionContext?.sessionId ?? 'solo'}-${ratingSessionContext?.forcedMode ?? 'any'}-${editingRating?.id ?? existingSoloRating?.id ?? 'new'}`}
                 drink={toScoringDrink(selectedDrink)}
+                forcedMode={ratingSessionContext?.forcedMode ?? null}
                 initialData={soloInitialData}
                 submitLabel={
                   editingRating
@@ -1112,7 +1140,7 @@ function App() {
             onEditDrink={handleOpenEditDrink}
             onDeleteDrink={handleDeleteDrink}
             onToggleBar={(drink) => void handleToggleBar(drink)}
-            onAddClick={handleOpenAddDrink}
+            onAddClick={() => handleOpenAddDrink()}
             onRetry={handleRetryDrinks}
           />
         ) : route.tab === 'ranking' ? (
@@ -1130,6 +1158,7 @@ function App() {
             selectedFriendId={route.friendId}
             initialJoinCode={initialJoinCode}
             refreshKey={ratingsRefreshKey}
+            isAddDrinkModalOpen={addModalOpen}
             onChangeSubTab={handleChangeGroupsSubTab}
             onSelectGroup={handleSelectGroup}
             onSelectFriend={handleSelectFriend}
@@ -1175,9 +1204,10 @@ function App() {
 
       {addModalOpen && (
         <AddDrinkModal
-          key={editingDrink?.id ?? 'new-drink'}
+          key={`${editingDrink?.id ?? 'new-drink'}-${addDrinkDefaultCategory ?? 'default'}`}
           user={session.user}
           editingDrink={editingDrink}
+          defaultCategory={addDrinkDefaultCategory}
           onClose={handleCloseDrinkModal}
           onCreated={handleDrinkCreated}
           onUpdated={handleDrinkUpdated}

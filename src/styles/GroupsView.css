@@ -53,7 +53,10 @@
 
 .gv-nav-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
 }
 
 /* --- Przełącznik Grupy | Znajomi ------------------------------------------ */
@@ -729,6 +732,11 @@
   box-shadow: 0 24px 48px rgb(0 0 0 / 0.55);
 }
 
+.gv-dialog--wide {
+  max-width: 720px;
+  padding: 1.625rem;
+}
+
 .gv-dialog__head {
   display: flex;
   align-items: flex-start;
@@ -977,6 +985,278 @@
 .gv-session__drink-num {
   font-weight: 700;
   color: var(--mc-amber);
+}
+
+.gv-session__drink-price {
+  color: var(--mc-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Zasady grupy (default_category, default_mode) ------------------------ */
+.gv-group-rules-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-top: 0.375rem;
+}
+
+.gv-pill--rule {
+  color: var(--mc-amber);
+  background: color-mix(in srgb, var(--mc-amber) 12%, var(--mc-surface-2));
+  border-color: color-mix(in srgb, var(--mc-amber) 35%, var(--mc-border));
+}
+
+.gv-rules-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.875rem 1rem;
+  background: color-mix(in srgb, var(--mc-surface-2) 70%, var(--mc-surface));
+  border: 1px solid var(--mc-border);
+  border-radius: 12px;
+}
+
+.gv-rules-box__title {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--mc-amber);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.gv-rule-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.gv-rule-pill {
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--mc-muted);
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.gv-rule-pill:hover:not(:disabled) {
+  color: var(--mc-text);
+  border-color: color-mix(in srgb, var(--mc-amber) 45%, var(--mc-border));
+}
+
+.gv-rule-pill.is-active {
+  color: #1a1206;
+  background: linear-gradient(135deg, var(--mc-amber), var(--mc-amber-deep));
+  border-color: transparent;
+}
+
+/* --- Nowa degustacja: data + wyszukiwarka + ceny -------------------------- */
+.gv-session-date-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.gv-field--date {
+  min-width: 13rem;
+}
+
+.gv-add-new-drink-btn {
+  white-space: nowrap;
+}
+
+.gv-drink-finder {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  padding: 0.875rem;
+  background: color-mix(in srgb, var(--mc-surface-2) 60%, var(--mc-surface));
+  border: 1px solid var(--mc-border);
+  border-radius: 14px;
+}
+
+.gv-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.gv-search-icon {
+  position: absolute;
+  left: 0.75rem;
+  color: var(--mc-muted);
+  pointer-events: none;
+}
+
+.gv-input--search {
+  padding-left: 2.25rem;
+}
+
+.gv-finder-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.gv-finder-cat {
+  min-height: 1.875rem;
+  padding: 0.1875rem 0.6875rem;
+  font: inherit;
+  font-size: 0.78125rem;
+  font-weight: 600;
+  color: var(--mc-muted);
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.gv-finder-cat:hover:not(:disabled) {
+  color: var(--mc-text);
+  border-color: color-mix(in srgb, var(--mc-amber) 45%, var(--mc-border));
+}
+
+.gv-finder-cat.is-active {
+  color: #1a1206;
+  background: linear-gradient(135deg, var(--mc-amber), var(--mc-amber-deep));
+  border-color: transparent;
+}
+
+.gv-finder-results {
+  max-height: 15.5rem;
+  overflow-y: auto;
+  padding-right: 0.125rem;
+}
+
+.gv-finder-empty {
+  margin: 0;
+  padding: 1.25rem 0.75rem;
+  text-align: center;
+  font-size: 0.84375rem;
+  color: var(--mc-muted);
+}
+
+.gv-finder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gv-finder-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5625rem 0.75rem;
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 10px;
+}
+
+.gv-finder-row.is-added {
+  border-color: rgb(74 222 128 / 0.3);
+  background: color-mix(in srgb, #14532d 18%, var(--mc-surface));
+}
+
+.gv-finder-row__info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.gv-finder-row__title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--mc-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gv-finder-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.75rem;
+  color: var(--mc-muted);
+}
+
+.gv-finder-add-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  min-height: 2rem;
+  padding: 0.25rem 0.6875rem;
+  font: inherit;
+  font-size: 0.78125rem;
+  font-weight: 600;
+  color: #1a1206;
+  background: linear-gradient(135deg, var(--mc-amber), var(--mc-amber-deep));
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.gv-finder-add-btn.is-added {
+  color: #bbf7d0;
+  background: rgb(74 222 128 / 0.16);
+  border: 1px solid rgb(74 222 128 / 0.35);
+  cursor: default;
+}
+
+.gv-selected-drinks__empty {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--mc-muted);
+}
+
+.gv-selected-drink-row__price-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: none;
+}
+
+.gv-price-field {
+  width: 5.5rem;
+  min-height: 1.875rem;
+  padding: 0.1875rem 0.4375rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-text);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 7px;
+}
+
+.gv-price-unit {
+  font-size: 0.75rem;
+  color: var(--mc-muted);
+}
+
+.gv-rule-pill:focus-visible,
+.gv-finder-cat:focus-visible,
+.gv-finder-add-btn:focus-visible,
+.gv-price-field:focus-visible {
+  outline: 2px solid var(--mc-amber);
+  outline-offset: 2px;
 }
 
 .gv-error {

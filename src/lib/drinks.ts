@@ -213,3 +213,69 @@ export const createRating = async (
     throw new Error(`Nie udało się zapisać oceny: ${error.message}`);
   }
 };
+
+export const updateRating = async (
+  ratingId: string,
+  value: RatingFormValue,
+  user?: User,
+): Promise<void> => {
+  if (!value.rating || !value.score) {
+    throw new Error('Uzupełnij wymagane pola oceny przed zapisaniem.');
+  }
+
+  let userId = user?.id;
+  if (!userId) {
+    const { data, error: userErr } = await supabase.auth.getUser();
+    if (userErr || !data.user) {
+      throw new Error('Musisz być zalogowany, aby edytować ocenę.');
+    }
+    userId = data.user.id;
+  }
+
+  const dbMode: 'simple' | 'pro' = value.rating.mode === 'pro' ? 'pro' : 'simple';
+  const details = buildRatingDetails(value);
+
+  const { data, error } = await supabase
+    .from('ratings')
+    .update({
+      mode: dbMode,
+      normalized_score: value.score.normalizedScore,
+      details,
+      comment: value.comment.trim() || null,
+    })
+    .eq('id', ratingId)
+    .eq('user_id', userId)
+    .select('id');
+
+  if (error) {
+    throw new Error(`Nie udało się zaktualizować oceny: ${error.message}`);
+  }
+  if (!data || data.length === 0) {
+    throw new Error('Nie udało się zaktualizować oceny (brak uprawnień lub ocena nie istnieje).');
+  }
+};
+
+export const deleteRating = async (ratingId: string, user?: User): Promise<void> => {
+  let userId = user?.id;
+  if (!userId) {
+    const { data, error: userErr } = await supabase.auth.getUser();
+    if (userErr || !data.user) {
+      throw new Error('Musisz być zalogowany, aby usunąć ocenę.');
+    }
+    userId = data.user.id;
+  }
+
+  const { data, error } = await supabase
+    .from('ratings')
+    .delete()
+    .eq('id', ratingId)
+    .eq('user_id', userId)
+    .select('id');
+
+  if (error) {
+    throw new Error(`Nie udało się usunąć oceny: ${error.message}`);
+  }
+  if (!data || data.length === 0) {
+    throw new Error('Nie udało się usunąć oceny (brak uprawnień lub ocena już nie istnieje).');
+  }
+};

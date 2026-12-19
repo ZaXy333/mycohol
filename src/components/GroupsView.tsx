@@ -8,27 +8,37 @@ import {
   Copy,
   KeyRound,
   Link2,
+  Pencil,
   Plus,
   Star,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
-import { getCategoryLabel, type DrinkRecord } from '../lib/drinks';
+import { deleteRating, getCategoryLabel, type DrinkRecord } from '../lib/drinks';
 import {
   buildInviteLink,
   createGroup,
   createTastingSession,
+  deleteTastingSession,
   fetchGroupDetails,
   fetchMyGroups,
   joinGroupByCode,
+  updateTastingSession,
   type GroupDetails,
   type GroupRecord,
+  type SessionRatingRecord,
   type TastingSessionRecord,
 } from '../lib/groups';
 import { round } from '../utils/scoring';
-import './GroupsView.css';
+import ConfirmModal from './ConfirmModal';
+import '../styles/GroupsView.css';
 
-type ActiveModal = 'none' | 'create' | 'join' | 'new-session';
+type ActiveModal = 'none' | 'create' | 'join' | 'new-session' | 'edit-session';
+
+type PendingDelete =
+  | { type: 'session'; session: TastingSessionRecord }
+  | { type: 'rating'; sessionId: string; rating: SessionRatingRecord };
 
 const todayIsoDate = (): string => {
   const now = new Date();
@@ -105,8 +115,14 @@ export interface GroupsViewProps {
   refreshKey: number;
   onSelectGroup: (groupId: string | null) => void;
   onGroupsChanged: () => void;
+  onRatingsChanged: () => void;
   onClearInitialJoinCode?: () => void;
   onRateSession: (session: TastingSessionRecord, groupName: string) => void;
+  onEditSessionRating: (
+    rating: SessionRatingRecord,
+    session: TastingSessionRecord,
+    groupName: string,
+  ) => void;
   onOpenAddDrink: () => void;
 }
 
@@ -118,8 +134,10 @@ const GroupsView = ({
   refreshKey,
   onSelectGroup,
   onGroupsChanged,
+  onRatingsChanged,
   onClearInitialJoinCode,
   onRateSession,
+  onEditSessionRating,
   onOpenAddDrink,
 }: GroupsViewProps) => {
   const formId = useId();
@@ -142,10 +160,14 @@ const GroupsView = ({
   const [modalError, setModalError] = useState<string | null>(null);
   const [modalSaving, setModalSaving] = useState(false);
 
+  const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [sessionDrinkId, setSessionDrinkId] = useState('');
   const [sessionDate, setSessionDate] = useState(todayIsoDate);
   const [sessionTitle, setSessionTitle] = useState('');
   const [sessionNotes, setSessionNotes] = useState('');
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const copyTimerRef = useRef<number | undefined>(undefined);
@@ -241,7 +263,9 @@ const GroupsView = ({
 
   const openModal = (modal: ActiveModal) => {
     setModalError(null);
+    setActionError(null);
     if (modal === 'new-session') {
+      setEditingSessionId(null);
       setSessionDrinkId(sortedDrinks[0]?.id ?? '');
       setSessionDate(todayIsoDate());
       setSessionTitle('');
@@ -250,9 +274,21 @@ const GroupsView = ({
     setActiveModal(modal);
   };
 
+  const openEditSessionModal = (session: TastingSessionRecord) => {
+    setModalError(null);
+    setActionError(null);
+    setEditingSessionId(session.id);
+    setSessionDrinkId(session.drink_id);
+    setSessionDate(session.tasted_at.slice(0, 10));
+    setSessionTitle(session.title ?? '');
+    setSessionNotes(session.notes ?? '');
+    setActiveModal('edit-session');
+  };
+
   const closeModal = () => {
     if (modalSaving) return;
     setActiveModal('none');
+    setEditingSessionId(null);
     setModalError(null);
     if (initialJoinCode) {
       onClearInitialJoinCode?.();
@@ -329,7 +365,7 @@ const GroupsView = ({
     }
   };
 
-  const handleCreateSession = async (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmitSession = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!selectedGroupId) return;
     setModalError(null);
@@ -341,26 +377,107 @@ const GroupsView = ({
 
     setModalSaving(true);
     try {
-      const created = await createTastingSession(
-        {
-          groupId: selectedGroupId,
-          drinkId: sessionDrinkId,
-          title: sessionTitle,
-          notes: sessionNotes,
-          tastedAt: sessionDate,
-        },
-        user,
-      );
-      setDetails((prev) =>
-        prev ? { ...prev, sessions: [created, ...prev.sessions] } : prev,
-      );
+      if (activeModal === 'edit-session' && editingSessionId) {
+        const updated = await updateTastingSession(
+          editingSessionId,
+          {
+            drinkId: sessionDrinkId,
+            title: sessionTitle,
+            notes: sessionNotes,
+            tastedAt: sessionDate,
+          },
+          user,
+        );
+        setDetails((prev) =>
+          prev
+            ? {
+                ...prev,
+                sessions: prev.sessions.map((s) =>
+                  s.id === editingSessionId
+                    ? { ...updated, ratings: s.ratings }
+                    : s,
+                ),
+              }
+            : prev,
+        );
+      } else {
+        const created = await createTastingSession(
+          {
+            groupId: selectedGroupId,
+            drinkId: sessionDrinkId,
+            title: sessionTitle,
+            notes: sessionNotes,
+            tastedAt: sessionDate,
+          },
+          user,
+        );
+        setDetails((prev) =>
+          prev ? { ...prev, sessions: [created, ...prev.sessions] } : prev,
+        );
+      }
+      setEditingSessionId(null);
       setActiveModal('none');
     } catch (err) {
       setModalError(
-        err instanceof Error ? err.message : 'Nie udało się utworzyć degustacji.',
+        err instanceof Error ? err.message : 'Nie udało się zapisać degustacji.',
       );
     } finally {
       setModalSaving(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDelete) return;
+    setActionError(null);
+
+    if (pendingDelete.type === 'session') {
+      const { session } = pendingDelete;
+      setBusyId(session.id);
+      try {
+        await deleteTastingSession(session.id, user);
+        setDetails((prev) =>
+          prev
+            ? {
+                ...prev,
+                sessions: prev.sessions.filter((s) => s.id !== session.id),
+              }
+            : prev,
+        );
+      } catch (err) {
+        setActionError(
+          err instanceof Error ? err.message : 'Nie udało się usunąć sesji.',
+        );
+      } finally {
+        setBusyId(null);
+        setPendingDelete(null);
+      }
+      return;
+    }
+
+    const { sessionId, rating } = pendingDelete;
+    setBusyId(rating.id);
+    try {
+      await deleteRating(rating.id, user);
+      setDetails((prev) =>
+        prev
+          ? {
+              ...prev,
+              sessions: prev.sessions.map((s) =>
+                s.id === sessionId
+                  ? { ...s, ratings: s.ratings.filter((r) => r.id !== rating.id) }
+                  : s,
+              ),
+            }
+          : prev,
+      );
+      onRatingsChanged();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Nie udało się usunąć oceny.',
+      );
+    } finally {
+      setBusyId(null);
+      setPendingDelete(null);
     }
   };
 
@@ -508,6 +625,12 @@ const GroupsView = ({
               </button>
             </div>
 
+            {actionError && (
+              <p className="gv-error" role="alert">
+                {actionError}
+              </p>
+            )}
+
             {details.sessions.length === 0 ? (
               <div className="gv-state">
                 <p className="gv-state__text">
@@ -575,6 +698,33 @@ const GroupsView = ({
                             <p className="gv-session__author">
                               Dodano przez: {session.author_username}
                             </p>
+                          )}
+
+                          {session.created_by === user.id && (
+                            <div className="gv-session__owner-actions">
+                              <button
+                                type="button"
+                                className="gv-mini-btn"
+                                onClick={() => openEditSessionModal(session)}
+                                disabled={busyId === session.id}
+                              >
+                                <Pencil size={13} aria-hidden="true" />
+                                <span>Edytuj sesję</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="gv-mini-btn gv-mini-btn--danger"
+                                onClick={() =>
+                                  setPendingDelete({ type: 'session', session })
+                                }
+                                disabled={busyId === session.id}
+                              >
+                                <Trash2 size={13} aria-hidden="true" />
+                                <span>
+                                  {busyId === session.id ? 'Usuwanie…' : 'Usuń'}
+                                </span>
+                              </button>
+                            </div>
                           )}
                         </div>
 
@@ -668,6 +818,44 @@ const GroupsView = ({
                                       {rating.comment}
                                     </p>
                                   )}
+                                  {rating.user_id === user.id && (
+                                    <div className="gv-member-rating__actions">
+                                      {session.drink && (
+                                        <button
+                                          type="button"
+                                          className="gv-mini-btn"
+                                          onClick={() =>
+                                            onEditSessionRating(
+                                              rating,
+                                              session,
+                                              details.group.name,
+                                            )
+                                          }
+                                          disabled={busyId === rating.id}
+                                        >
+                                          <Pencil size={12} aria-hidden="true" />
+                                          <span>Edytuj</span>
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        className="gv-mini-btn gv-mini-btn--danger"
+                                        onClick={() =>
+                                          setPendingDelete({
+                                            type: 'rating',
+                                            sessionId: session.id,
+                                            rating,
+                                          })
+                                        }
+                                        disabled={busyId === rating.id}
+                                      >
+                                        <Trash2 size={12} aria-hidden="true" />
+                                        <span>
+                                          {busyId === rating.id ? '…' : 'Usuń'}
+                                        </span>
+                                      </button>
+                                    </div>
+                                  )}
                                 </li>
                               );
                             })}
@@ -682,8 +870,8 @@ const GroupsView = ({
           </>
         ) : null}
 
-        {/* --- Modal: Nowa degustacja ---------------------------------------- */}
-        {activeModal === 'new-session' && (
+        {/* --- Modal: Nowa / Edytuj degustację ------------------------------ */}
+        {(activeModal === 'new-session' || activeModal === 'edit-session') && (
           <div className="gv-backdrop" onClick={handleBackdropClick}>
             <div
               className="gv-dialog"
@@ -694,10 +882,14 @@ const GroupsView = ({
               <header className="gv-dialog__head">
                 <div>
                   <h2 id={`${formId}-session-title`} className="gv-dialog__title">
-                    Nowa degustacja
+                    {activeModal === 'edit-session'
+                      ? 'Edytuj degustację'
+                      : 'Nowa degustacja'}
                   </h2>
                   <p className="gv-dialog__sub">
-                    Wybierz trunek z bazy i utwórz post degustacyjny w grupie.
+                    {activeModal === 'edit-session'
+                      ? 'Zaktualizuj tytuł, datę, trunek lub notatkę sesji.'
+                      : 'Wybierz trunek z bazy i utwórz post degustacyjny w grupie.'}
                   </p>
                 </div>
                 <button
@@ -711,7 +903,7 @@ const GroupsView = ({
                 </button>
               </header>
 
-              <form className="gv-form" onSubmit={handleCreateSession} noValidate>
+              <form className="gv-form" onSubmit={handleSubmitSession} noValidate>
                 <div className="gv-field">
                   <div className="gv-field__label-row">
                     <label htmlFor={`${formId}-drink`} className="gv-label">
@@ -825,13 +1017,42 @@ const GroupsView = ({
                     className="gv-btn gv-btn--primary"
                     disabled={modalSaving || sortedDrinks.length === 0}
                   >
-                    {modalSaving ? 'Zapisywanie…' : 'Utwórz degustację'}
+                    {modalSaving
+                      ? 'Zapisywanie…'
+                      : activeModal === 'edit-session'
+                        ? 'Zapisz zmiany'
+                        : 'Utwórz degustację'}
                   </button>
                 </footer>
               </form>
             </div>
           </div>
         )}
+
+        <ConfirmModal
+          open={pendingDelete !== null}
+          title={
+            pendingDelete?.type === 'session'
+              ? 'Usuń sesję degustacyjną'
+              : 'Usuń ocenę z sesji'
+          }
+          message={
+            pendingDelete?.type === 'session'
+              ? `Czy na pewno chcesz usunąć sesję „${
+                  pendingDelete.session.title ||
+                  (pendingDelete.session.drink
+                    ? formatDrinkTitle(pendingDelete.session.drink)
+                    : 'tę sesję')
+                }”? Tej operacji nie można cofnąć.`
+              : 'Czy na pewno chcesz usunąć swoją ocenę z tej sesji degustacyjnej?'
+          }
+          confirmLabel={
+            pendingDelete?.type === 'session' ? 'Usuń sesję' : 'Usuń ocenę'
+          }
+          loading={busyId !== null}
+          onConfirm={() => void handleConfirmDelete()}
+          onCancel={() => setPendingDelete(null)}
+        />
       </section>
     );
   }

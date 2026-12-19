@@ -1,5 +1,5 @@
 import { GlassWater, Trophy, User, Users, Wine, type LucideIcon } from 'lucide-react';
-import './AppNav.css';
+import '../styles/AppNav.css';
 
 export type AppTab = 'base' | 'ranking' | 'groups' | 'profile' | 'bar';
 
@@ -12,9 +12,9 @@ interface NavItem {
 const NAV_ITEMS: readonly NavItem[] = [
   { id: 'base', label: 'Baza', Icon: Wine },
   { id: 'ranking', label: 'Ranking', Icon: Trophy },
+  { id: 'bar', label: 'Barek', Icon: GlassWater },
   { id: 'groups', label: 'Grupy', Icon: Users },
   { id: 'profile', label: 'Profil', Icon: User },
-  { id: 'bar', label: 'Barek', Icon: GlassWater },
 ];
 
 export interface AppNavProps {

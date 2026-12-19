@@ -86,12 +86,6 @@
   color: var(--mc-text);
 }
 
-.pv-email {
-  margin: 0;
-  font-size: 0.875rem;
-  color: var(--mc-muted);
-}
-
 .pv-bio {
   margin: 0.375rem 0 0;
   font-size: 0.9375rem;
@@ -621,6 +615,17 @@
   color: #bbf7d0;
   background: rgb(74 222 128 / 0.14);
   border-color: rgb(74 222 128 / 0.4);
+}
+
+.pv-copy-btn--danger:hover:not(:disabled) {
+  color: #fecaca;
+  border-color: rgb(248 113 113 / 0.5);
+  background: rgb(248 113 113 / 0.12);
+}
+
+.pv-copy-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .pv-clipboard-proxy {

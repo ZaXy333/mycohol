@@ -33,7 +33,8 @@ import {
   type IngredientRecord,
 } from '../lib/cocktails';
 import { getCategoryLabel, type DrinkRecord } from '../lib/drinks';
-import './BarView.css';
+import ConfirmModal from './ConfirmModal';
+import '../styles/BarView.css';
 
 type BarSubTab = 'bottles' | 'ingredients' | 'cocktails';
 
@@ -102,6 +103,8 @@ const BarView = ({
   const [selectedCocktail, setSelectedCocktail] = useState<EvaluatedCocktail | null>(
     null,
   );
+  const [pendingRemoveBottle, setPendingRemoveBottle] =
+    useState<BarItemRecord | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -462,7 +465,7 @@ const BarView = ({
                         type="button"
                         className="bv-btn bv-btn--secondary"
                         disabled={isPending}
-                        onClick={() => onRemoveFromBar(item.drink_id)}
+                        onClick={() => setPendingRemoveBottle(item)}
                         aria-label={`Usuń ${drink?.name ?? 'trunek'} z barku`}
                       >
                         <Trash2 size={14} aria-hidden="true" />
@@ -1004,6 +1007,31 @@ const BarView = ({
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={pendingRemoveBottle !== null}
+        title="Usuń z barku"
+        message={
+          pendingRemoveBottle
+            ? `Czy na pewno chcesz usunąć „${
+                pendingRemoveBottle.drink
+                  ? `${pendingRemoveBottle.drink.brand ? `${pendingRemoveBottle.drink.brand} ` : ''}${pendingRemoveBottle.drink.name}`
+                  : 'ten trunek'
+              }” ze swojego barku?`
+            : ''
+        }
+        confirmLabel="Usuń z barku"
+        loading={
+          pendingRemoveBottle !== null &&
+          barPendingIds.has(pendingRemoveBottle.drink_id)
+        }
+        onConfirm={() => {
+          if (!pendingRemoveBottle) return;
+          onRemoveFromBar(pendingRemoveBottle.drink_id);
+          setPendingRemoveBottle(null);
+        }}
+        onCancel={() => setPendingRemoveBottle(null)}
+      />
     </section>
   );
 };

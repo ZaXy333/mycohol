@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { Check, Copy, Pencil, X } from 'lucide-react';
-import { getCategoryLabel, type DrinkRecord } from '../lib/drinks';
+import { Check, Copy, Pencil, Trash2, X } from 'lucide-react';
+import { deleteRating, getCategoryLabel, type DrinkRecord } from '../lib/drinks';
 import {
   fetchOrCreateProfile,
   updateUserProfile,
@@ -16,7 +16,8 @@ import {
   type RatingRecord,
 } from '../lib/ratings';
 import { round } from '../utils/scoring';
-import './ProfileView.css';
+import ConfirmModal from './ConfirmModal';
+import '../styles/ProfileView.css';
 
 type HeatmapWeeks = 12 | 26 | 52;
 
@@ -174,9 +175,19 @@ export interface ProfileViewProps {
   user: User;
   refreshKey: number;
   onSelectDrink: (drink: DrinkRecord) => void;
+  onEditRating: (rating: RatingRecord) => void;
+  onRatingsChanged: () => void;
+  onProfileUpdated?: (profile: ProfileRecord) => void;
 }
 
-const ProfileView = ({ user, refreshKey, onSelectDrink }: ProfileViewProps) => {
+const ProfileView = ({
+  user,
+  refreshKey,
+  onSelectDrink,
+  onEditRating,
+  onRatingsChanged,
+  onProfileUpdated,
+}: ProfileViewProps) => {
   const usernameId = useId();
   const bioId = useId();
 
@@ -195,6 +206,11 @@ const ProfileView = ({ user, refreshKey, onSelectDrink }: ProfileViewProps) => {
 
   const [weeksRange, setWeeksRange] = useState<HeatmapWeeks>(26);
   const [copiedRatingId, setCopiedRatingId] = useState<string | null>(null);
+  const [pendingDeleteRating, setPendingDeleteRating] = useState<RatingRecord | null>(
+    null,
+  );
+  const [deletingRatingId, setDeletingRatingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const copyTimerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(copyTimerRef.current), []);
@@ -260,6 +276,7 @@ const ProfileView = ({ user, refreshKey, onSelectDrink }: ProfileViewProps) => {
         avatar_url: profile?.avatar_url ?? null,
       });
       setProfile(updated);
+      onProfileUpdated?.(updated);
       setEditing(false);
       setProfileSaved(true);
     } catch (err) {
@@ -280,6 +297,26 @@ const ProfileView = ({ user, refreshKey, onSelectDrink }: ProfileViewProps) => {
     window.clearTimeout(copyTimerRef.current);
     copyTimerRef.current = window.setTimeout(() => setCopiedRatingId(null), 2200);
   }, []);
+
+  const confirmDeleteRating = useCallback(async () => {
+    if (!pendingDeleteRating) return;
+    const rating = pendingDeleteRating;
+    setActionError(null);
+    setDeletingRatingId(rating.id);
+    try {
+      await deleteRating(rating.id, user);
+      setRatings((prev) => prev.filter((item) => item.id !== rating.id));
+      setPendingDeleteRating(null);
+      onRatingsChanged();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Nie udało się usunąć oceny.',
+      );
+      setPendingDeleteRating(null);
+    } finally {
+      setDeletingRatingId(null);
+    }
+  }, [pendingDeleteRating, user, onRatingsChanged]);
 
   const stats = useMemo(() => {
     const total = ratings.length;
@@ -333,7 +370,7 @@ const ProfileView = ({ user, refreshKey, onSelectDrink }: ProfileViewProps) => {
     );
   }
 
-  const displayName = profile?.username || user.email?.split('@')[0] || 'Degustator';
+  const displayName = profile?.username || 'Degustator';
   const initials = displayName.slice(0, 2).toUpperCase();
 
   return (
@@ -357,7 +394,6 @@ const ProfileView = ({ user, refreshKey, onSelectDrink }: ProfileViewProps) => {
             <h1 id="pv-heading" className="pv-username">
               {displayName}
             </h1>
-            <p className="pv-email">{user.email}</p>
             {profile?.bio ? (
               <p className="pv-bio">{profile.bio}</p>
             ) : (
@@ -553,10 +589,16 @@ const ProfileView = ({ user, refreshKey, onSelectDrink }: ProfileViewProps) => {
               Moje ostatnie oceny
             </h2>
             <p className="pv-section-sub">
-              Możesz skopiować dowolny wiersz w formacie TSV i wkleić go do Excela (Ctrl+V).
+              Możesz edytować, usunąć lub skopiować dowolny wiersz w formacie TSV do Excela.
             </p>
           </div>
         </div>
+
+        {actionError && (
+          <p className="pv-banner pv-banner--error" role="alert">
+            {actionError}
+          </p>
+        )}
 
         {ratings.length === 0 ? (
           <div className="pv-state">
@@ -660,33 +702,75 @@ const ProfileView = ({ user, refreshKey, onSelectDrink }: ProfileViewProps) => {
                     <p className="pv-rating-card__comment">{rating.comment}</p>
                   )}
 
-                  {drink && (
-                    <div className="pv-rating-card__actions">
-                      <button
-                        type="button"
-                        className={`pv-copy-btn${isCopied ? ' is-copied' : ''}`}
-                        onClick={() => void handleCopyExcel(rating)}
-                      >
-                        {isCopied ? (
-                          <>
-                            <Check size={15} aria-hidden="true" />
-                            <span>Skopiowano wiersz!</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy size={15} aria-hidden="true" />
-                            <span>Kopiuj wiersz do Excela</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  )}
+                  <div className="pv-rating-card__actions">
+                    {drink && (
+                      <>
+                        <button
+                          type="button"
+                          className={`pv-copy-btn${isCopied ? ' is-copied' : ''}`}
+                          onClick={() => void handleCopyExcel(rating)}
+                        >
+                          {isCopied ? (
+                            <>
+                              <Check size={15} aria-hidden="true" />
+                              <span>Skopiowano wiersz!</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy size={15} aria-hidden="true" />
+                              <span>Kopiuj wiersz do Excela</span>
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          className="pv-copy-btn"
+                          onClick={() => onEditRating(rating)}
+                          disabled={deletingRatingId === rating.id}
+                        >
+                          <Pencil size={14} aria-hidden="true" />
+                          <span>Edytuj</span>
+                        </button>
+                      </>
+                    )}
+
+                    <button
+                      type="button"
+                      className="pv-copy-btn pv-copy-btn--danger"
+                      onClick={() => setPendingDeleteRating(rating)}
+                      disabled={deletingRatingId === rating.id}
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                      <span>
+                        {deletingRatingId === rating.id ? 'Usuwanie…' : 'Usuń'}
+                      </span>
+                    </button>
+                  </div>
                 </li>
               );
             })}
           </ul>
         )}
       </section>
+
+      <ConfirmModal
+        open={pendingDeleteRating !== null}
+        title="Usuń ocenę"
+        message={
+          pendingDeleteRating
+            ? `Czy na pewno chcesz usunąć ocenę dla „${
+                pendingDeleteRating.drink
+                  ? `${pendingDeleteRating.drink.brand ? `${pendingDeleteRating.drink.brand} ` : ''}${pendingDeleteRating.drink.name}`
+                  : 'tego trunku'
+              }”? Tej operacji nie można cofnąć.`
+            : ''
+        }
+        confirmLabel="Usuń ocenę"
+        loading={deletingRatingId !== null}
+        onConfirm={() => void confirmDeleteRating()}
+        onCancel={() => setPendingDeleteRating(null)}
+      />
     </section>
   );
 };

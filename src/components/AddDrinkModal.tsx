@@ -9,7 +9,12 @@ import {
   type DrinkCategory,
   type DrinkRecord,
 } from '../lib/drinks';
-import './AddDrinkModal.css';
+import {
+  WHISKY_REGIONS,
+  WHISKY_TYPES,
+  formatWhiskyStyle,
+} from '../utils/whisky';
+import '../styles/AddDrinkModal.css';
 
 export interface AddDrinkModalProps {
   user: User;
@@ -31,6 +36,8 @@ const AddDrinkModal = ({ user, onClose, onCreated }: AddDrinkModalProps) => {
 
   const [category, setCategory] = useState<DrinkCategory>('beer');
   const [style, setStyle] = useState('');
+  const [whiskyType, setWhiskyType] = useState('');
+  const [whiskyRegion, setWhiskyRegion] = useState('');
   const [serving, setServing] = useState('');
   const [country, setCountry] = useState('');
   const [brand, setBrand] = useState('');
@@ -82,10 +89,14 @@ const AddDrinkModal = ({ user, onClose, onCreated }: AddDrinkModalProps) => {
 
     setSaving(true);
     try {
+      const resolvedStyle =
+        category === 'whisky'
+          ? formatWhiskyStyle(whiskyType, whiskyRegion)
+          : style;
       const created = await createDrink(
         {
           category,
-          style,
+          style: resolvedStyle,
           serving,
           country,
           brand,
@@ -218,24 +229,74 @@ const AddDrinkModal = ({ user, onClose, onCreated }: AddDrinkModalProps) => {
               />
             </div>
 
-            <div className="adm-field">
-              <label htmlFor={`${baseId}-style`} className="adm-label">
-                Styl
-              </label>
-              <input
-                id={`${baseId}-style`}
-                type="text"
-                className="adm-input"
-                placeholder="np. Jasny Lager, IPA, Single Malt"
-                value={style}
-                onChange={(e: ChangeEvent<HTMLInputElement>) => setStyle(e.target.value)}
-                disabled={saving}
-              />
-            </div>
+            {category === 'whisky' ? (
+              <>
+                <div className="adm-field">
+                  <label htmlFor={`${baseId}-wtype`} className="adm-label">
+                    Typ whisky
+                  </label>
+                  <select
+                    id={`${baseId}-wtype`}
+                    className="adm-input"
+                    value={whiskyType}
+                    onChange={(e: ChangeEvent<HTMLSelectElement>) =>
+                      setWhiskyType(e.target.value)
+                    }
+                    disabled={saving}
+                  >
+                    <option value="">— wybierz typ —</option>
+                    {WHISKY_TYPES.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="adm-field">
+                  <label htmlFor={`${baseId}-wregion`} className="adm-label">
+                    Region
+                  </label>
+                  <select
+                    id={`${baseId}-wregion`}
+                    className="adm-input"
+                    value={whiskyRegion}
+                    onChange={(e: ChangeEvent<HTMLSelectElement>) =>
+                      setWhiskyRegion(e.target.value)
+                    }
+                    disabled={saving}
+                  >
+                    <option value="">— brak / inny —</option>
+                    {WHISKY_REGIONS.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            ) : (
+              <div className="adm-field">
+                <label htmlFor={`${baseId}-style`} className="adm-label">
+                  Styl
+                </label>
+                <input
+                  id={`${baseId}-style`}
+                  type="text"
+                  className="adm-input"
+                  placeholder="np. Jasny Lager, IPA, Cabernet Sauvignon"
+                  value={style}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                    setStyle(e.target.value)
+                  }
+                  disabled={saving}
+                />
+              </div>
+            )}
 
             <div className="adm-field">
               <label htmlFor={`${baseId}-country`} className="adm-label">
-                Kraj
+                Pochodzenie (Kraj)
               </label>
               <input
                 id={`${baseId}-country`}

@@ -458,6 +458,47 @@
   color: var(--mc-muted);
 }
 
+.gv-session__owner-actions,
+.gv-member-rating__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-top: 0.375rem;
+}
+
+.gv-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  min-height: 1.875rem;
+  padding: 0.1875rem 0.5625rem;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--mc-muted);
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.gv-mini-btn:hover:not(:disabled) {
+  color: var(--mc-amber);
+  border-color: var(--mc-amber);
+}
+
+.gv-mini-btn--danger:hover:not(:disabled) {
+  color: #fecaca;
+  border-color: rgb(248 113 113 / 0.5);
+  background: rgb(248 113 113 / 0.12);
+}
+
+.gv-mini-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .gv-session__avg {
   display: flex;
   flex-direction: column;
@@ -773,6 +814,7 @@
 .gv-btn:focus-visible,
 .gv-group-card:focus-visible,
 .gv-copy-btn:focus-visible,
+.gv-mini-btn:focus-visible,
 .gv-dialog__close:focus-visible,
 .gv-input:focus-visible,
 .gv-textarea:focus-visible,

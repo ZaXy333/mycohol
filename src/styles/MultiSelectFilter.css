@@ -1,0 +1,169 @@
+/* ==========================================================================
+   MultiSelectFilter – Mycohol
+   ========================================================================== */
+
+.msf {
+  position: relative;
+  min-width: 0;
+}
+
+.msf-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0.3125rem 0.75rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  color: var(--mc-text);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.msf-trigger:hover {
+  border-color: color-mix(in srgb, var(--mc-amber) 45%, var(--mc-border));
+}
+
+.msf-trigger.is-active {
+  border-color: var(--mc-amber);
+  color: var(--mc-amber);
+  font-weight: 600;
+}
+
+.msf-trigger__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msf-trigger__chevron {
+  flex: none;
+  color: var(--mc-muted);
+  transition: transform 0.15s ease;
+}
+
+.msf.is-open .msf-trigger__chevron {
+  transform: rotate(180deg);
+}
+
+.msf-menu {
+  position: absolute;
+  top: calc(100% + 0.375rem);
+  left: 0;
+  z-index: 25;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(19rem, calc(100vw - 2rem));
+  display: flex;
+  flex-direction: column;
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 12px;
+  box-shadow: 0 16px 36px rgb(0 0 0 / 0.55);
+  overflow: hidden;
+}
+
+.msf-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 15rem;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0.3125rem;
+  list-style: none;
+}
+
+.msf-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5625rem;
+  width: 100%;
+  min-height: 2.125rem;
+  padding: 0.375rem 0.5625rem;
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  color: var(--mc-text);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.msf-option:hover {
+  background: var(--mc-surface-2);
+}
+
+.msf-option.is-checked {
+  color: #fde68a;
+  font-weight: 600;
+}
+
+.msf-box {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.0625rem;
+  height: 1.0625rem;
+  border-radius: 5px;
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  color: #1a1206;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.msf-option.is-checked .msf-box {
+  background: var(--mc-amber);
+  border-color: var(--mc-amber);
+}
+
+.msf-option__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.msf-footer {
+  padding: 0.375rem 0.5rem;
+  border-top: 1px solid var(--mc-border);
+  background: var(--mc-surface-2);
+}
+
+.msf-clear {
+  width: 100%;
+  padding: 0.25rem 0.5rem;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--mc-amber);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.msf-clear:hover {
+  background: color-mix(in srgb, var(--mc-amber) 14%, transparent);
+}
+
+.msf-trigger:focus-visible,
+.msf-option:focus-visible,
+.msf-clear:focus-visible {
+  outline: 2px solid var(--mc-amber);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .msf-trigger,
+  .msf-trigger__chevron,
+  .msf-option,
+  .msf-box {
+    transition: none;
+  }
+}

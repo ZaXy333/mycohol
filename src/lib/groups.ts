@@ -63,6 +63,13 @@ export interface NewSessionInput {
   tastedAt?: string;
 }
 
+export interface UpdateSessionInput {
+  title?: string;
+  notes?: string;
+  tastedAt?: string;
+  drinkId?: string;
+}
+
 interface RawProfileJoin {
   id: string;
   username: string;
@@ -546,4 +553,80 @@ export const createTastingSession = async (
     author_username: author?.username ?? null,
     ratings: [],
   };
+};
+
+/** Edycja tytułu, daty i notatki sesji degustacyjnej (tylko dla twórcy). */
+export const updateTastingSession = async (
+  sessionId: string,
+  payload: UpdateSessionInput,
+  user?: User,
+): Promise<Omit<TastingSessionRecord, 'ratings'>> => {
+  const currentUser = await resolveCurrentUser(user);
+
+  const patch: Record<string, unknown> = {
+    title: payload.title?.trim() || null,
+    notes: payload.notes?.trim() || null,
+  };
+  if (payload.tastedAt) {
+    patch.tasted_at = payload.tastedAt;
+  }
+  if (payload.drinkId) {
+    patch.drink_id = payload.drinkId;
+  }
+
+  const { data, error } = await supabase
+    .from('tasting_sessions')
+    .update(patch)
+    .eq('id', sessionId)
+    .eq('created_by', currentUser.id)
+    .select(SESSION_SELECT)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Nie udało się zaktualizować sesji: ${error.message}`);
+  }
+  if (!data) {
+    throw new Error(
+      'Nie udało się zaktualizować sesji (brak uprawnień lub polityki UPDATE RLS w Supabase).',
+    );
+  }
+
+  const row = data as RawSessionRow;
+  const author = unwrapSingle(row.author);
+  return {
+    id: row.id,
+    group_id: row.group_id,
+    drink_id: row.drink_id,
+    title: row.title,
+    notes: row.notes,
+    tasted_at: row.tasted_at,
+    created_by: row.created_by,
+    created_at: row.created_at,
+    drink: normalizeDrink(unwrapSingle(row.drink)),
+    author_username: author?.username ?? null,
+  };
+};
+
+/** Usunięcie sesji degustacyjnej z `tasting_sessions` (tylko dla twórcy). */
+export const deleteTastingSession = async (
+  sessionId: string,
+  user?: User,
+): Promise<void> => {
+  const currentUser = await resolveCurrentUser(user);
+
+  const { data, error } = await supabase
+    .from('tasting_sessions')
+    .delete()
+    .eq('id', sessionId)
+    .eq('created_by', currentUser.id)
+    .select('id');
+
+  if (error) {
+    throw new Error(`Nie udało się usunąć sesji: ${error.message}`);
+  }
+  if (!data || data.length === 0) {
+    throw new Error(
+      'Nie udało się usunąć sesji (brak uprawnień lub polityki DELETE RLS w Supabase).',
+    );
+  }
 };

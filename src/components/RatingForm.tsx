@@ -15,7 +15,7 @@ import {
   type SimpleField,
   type SimpleScoreResult,
 } from '../utils/scoring';
-import './RatingForm.css';
+import '../styles/RatingForm.css';
 
 /* -------------------------------------------------------------------------- */
 /* Typy                                                                       */
@@ -39,10 +39,19 @@ export interface RatingFormValue {
   comment: string;
 }
 
+export interface RatingFormInitialData {
+  mode: FormMode;
+  normalizedScore?: number;
+  details?: Record<string, unknown>;
+  comment?: string | null;
+}
+
 export interface RatingFormProps {
   /** Dane trunku – potrzebne do kategorii Trybu Pro, ceny (jakość/cena) i wiersza Excela. */
   drink: Drink;
   initialMode?: FormMode;
+  /** Dane istniejącej oceny do trybu edycji. */
+  initialData?: RatingFormInitialData;
   onChange?: (value: RatingFormValue) => void;
   /** Wywoływane po kliknięciu „Zapisz ocenę”. */
   onSubmit?: (value: RatingFormValue) => void | Promise<void>;
@@ -356,9 +365,16 @@ const ProPreview = ({ score, hasPrice }: { score: ProScoreResult; hasPrice: bool
 const EMPTY_NOTES: string[] = [];
 const EMPTY_SIMPLE: SimpleState = { taste: '', power: '', smell: '', design: '' };
 
+const numToStr = (val: unknown): string => {
+  if (val === null || val === undefined || val === '') return '';
+  const n = Number(val);
+  return Number.isFinite(n) ? String(n) : '';
+};
+
 const RatingForm = ({
   drink,
   initialMode = 'simple',
+  initialData,
   onChange,
   onSubmit,
   submitting = false,
@@ -372,16 +388,68 @@ const RatingForm = ({
   const proConfig = getProCategoryConfig(proCategory);
   const servingOptions = SERVING_STYLES_BY_CATEGORY[proCategory];
 
-  const [mode, setMode] = useState<FormMode>(initialMode);
-  const [variant, setVariant] = useState<SimpleVariant>('detailed');
-  const [simple, setSimple] = useState<SimpleState>(EMPTY_SIMPLE);
-  const [overall, setOverall] = useState('');
-  const [proScores, setProScores] = useState<Record<string, string>>({});
-  const [bottleDesign, setBottleDesign] = useState('');
-  const [notes, setNotes] = useState<string[]>([]);
-  const [servingStyle, setServingStyle] = useState<string | null>(null);
-  const [wouldBuyAgain, setWouldBuyAgain] = useState<WouldBuyAgain | null>(null);
-  const [comment, setComment] = useState('');
+  const [mode, setMode] = useState<FormMode>(
+    () => initialData?.mode ?? initialMode,
+  );
+  const [variant, setVariant] = useState<SimpleVariant>(() => {
+    const details = initialData?.details;
+    if (initialData?.mode === 'simple' && details?.variant === 'overall') {
+      return 'overall';
+    }
+    return 'detailed';
+  });
+  const [simple, setSimple] = useState<SimpleState>(() => {
+    const details = initialData?.details;
+    if (initialData?.mode !== 'simple' || !details || details.variant === 'overall') {
+      return EMPTY_SIMPLE;
+    }
+    return {
+      taste: numToStr(details.taste),
+      power: numToStr(details.power),
+      smell: numToStr(details.smell),
+      design: numToStr(details.design),
+    };
+  });
+  const [overall, setOverall] = useState<string>(() => {
+    const details = initialData?.details;
+    if (initialData?.mode === 'simple' && details?.variant === 'overall') {
+      return (
+        numToStr(details.overall) ||
+        (initialData.normalizedScore !== undefined
+          ? String(Math.round(initialData.normalizedScore) / 10)
+          : '')
+      );
+    }
+    return '';
+  });
+  const [proScores, setProScores] = useState<Record<string, string>>(() => {
+    const details = initialData?.details;
+    if (initialData?.mode !== 'pro' || !details) return {};
+    const initial: Record<string, string> = {};
+    for (const criterion of proConfig.criteria) {
+      const val = numToStr(details[criterion.key]);
+      if (val !== '') initial[criterion.key] = val;
+    }
+    return initial;
+  });
+  const [bottleDesign, setBottleDesign] = useState<string>(() =>
+    numToStr(initialData?.details?.bottle_design),
+  );
+  const [notes, setNotes] = useState<string[]>(() => {
+    const rawNotes = initialData?.details?.notes;
+    return Array.isArray(rawNotes)
+      ? rawNotes.filter((n): n is string => typeof n === 'string')
+      : [];
+  });
+  const [servingStyle, setServingStyle] = useState<string | null>(() => {
+    const raw = initialData?.details?.serving_style;
+    return typeof raw === 'string' && raw.trim() !== '' ? raw : null;
+  });
+  const [wouldBuyAgain, setWouldBuyAgain] = useState<WouldBuyAgain | null>(() => {
+    const raw = initialData?.details?.would_buy_again;
+    return raw === 'yes' || raw === 'no' || raw === 'maybe' ? raw : null;
+  });
+  const [comment, setComment] = useState<string>(() => initialData?.comment ?? '');
   const [copyStatus, setCopyStatus] = useState<CopyStatus>('idle');
   const copyTimer = useRef<number | undefined>(undefined);
 

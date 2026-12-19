@@ -9,7 +9,10 @@ import DrinksList from './components/DrinksList';
 import GroupsView from './components/GroupsView';
 import Leaderboard from './components/Leaderboard';
 import ProfileView from './components/ProfileView';
-import RatingForm, { type RatingFormValue } from './components/RatingForm';
+import RatingForm, {
+  type RatingFormInitialData,
+  type RatingFormValue,
+} from './components/RatingForm';
 import {
   addToBar,
   fetchMyBar,
@@ -23,16 +26,28 @@ import {
   fetchDrinks,
   getCategoryLabel,
   toScoringDrink,
+  updateRating,
   type DrinkRecord,
 } from './lib/drinks';
-import { normalizeInviteCode, type TastingSessionRecord } from './lib/groups';
+import {
+  normalizeInviteCode,
+  type SessionRatingRecord,
+  type TastingSessionRecord,
+} from './lib/groups';
+import { fetchOrCreateProfile } from './lib/profile';
+import type { RatingRecord } from './lib/ratings';
 import { supabase } from './lib/supabase';
-import './App.css';
+import './styles/App.css';
 
 interface RatingSessionContext {
   sessionId: string;
   groupName: string;
   sessionTitle: string | null;
+}
+
+interface EditingRatingState {
+  id: string;
+  initialData: RatingFormInitialData;
 }
 
 const formatDrinkLabel = (drink: DrinkRecord): string =>
@@ -59,6 +74,7 @@ function App() {
     readJoinCodeFromUrl(),
   );
   const [session, setSession] = useState<Session | null>(null);
+  const [username, setUsername] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
 
@@ -83,6 +99,7 @@ function App() {
   const [selectedDrink, setSelectedDrink] = useState<DrinkRecord | null>(null);
   const [ratingSessionContext, setRatingSessionContext] =
     useState<RatingSessionContext | null>(null);
+  const [editingRating, setEditingRating] = useState<EditingRatingState | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [savingRating, setSavingRating] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -105,6 +122,7 @@ function App() {
       setSession(nextSession);
       setAuthLoading(false);
       if (!nextSession) {
+        setUsername(null);
         setActiveTab('base');
         setSelectedGroupId(null);
         setDrinks([]);
@@ -115,6 +133,7 @@ function App() {
         setBarError(null);
         setSelectedDrink(null);
         setRatingSessionContext(null);
+        setEditingRating(null);
         setAddModalOpen(false);
         setNotice(null);
         setSaveError(null);
@@ -126,6 +145,24 @@ function App() {
       subscription.unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    if (!session?.user) return;
+    let active = true;
+
+    fetchOrCreateProfile(session.user)
+      .then((profile) => {
+        if (!active) return;
+        setUsername(profile.username);
+      })
+      .catch(() => {
+        /* fallback na nazwę z prefiksu konta */
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [session?.user]);
 
   useEffect(() => {
     if (!userId) return;
@@ -298,12 +335,14 @@ function App() {
     setActiveTab(tab);
     setSelectedDrink(null);
     setRatingSessionContext(null);
+    setEditingRating(null);
     setSaveError(null);
   };
 
   const handleSelectDrink = (drink: DrinkRecord) => {
     setSelectedDrink(drink);
     setRatingSessionContext(null);
+    setEditingRating(null);
     setSaveError(null);
     setNotice(null);
   };
@@ -319,6 +358,49 @@ function App() {
       groupName,
       sessionTitle: tastingSession.title,
     });
+    setEditingRating(null);
+    setSaveError(null);
+    setNotice(null);
+  };
+
+  const handleEditProfileRating = (rating: RatingRecord) => {
+    if (!rating.drink) return;
+    setSelectedDrink(rating.drink);
+    setRatingSessionContext(null);
+    setEditingRating({
+      id: rating.id,
+      initialData: {
+        mode: rating.mode,
+        normalizedScore: rating.normalized_score,
+        details: rating.details,
+        comment: rating.comment,
+      },
+    });
+    setSaveError(null);
+    setNotice(null);
+  };
+
+  const handleEditSessionRating = (
+    rating: SessionRatingRecord,
+    tastingSession: TastingSessionRecord,
+    groupName: string,
+  ) => {
+    if (!tastingSession.drink) return;
+    setSelectedDrink(tastingSession.drink);
+    setRatingSessionContext({
+      sessionId: tastingSession.id,
+      groupName,
+      sessionTitle: tastingSession.title,
+    });
+    setEditingRating({
+      id: rating.id,
+      initialData: {
+        mode: rating.mode,
+        normalizedScore: rating.normalized_score,
+        details: rating.details,
+        comment: rating.comment,
+      },
+    });
     setSaveError(null);
     setNotice(null);
   };
@@ -326,6 +408,7 @@ function App() {
   const handleBackFromRating = () => {
     setSelectedDrink(null);
     setRatingSessionContext(null);
+    setEditingRating(null);
     setSaveError(null);
   };
 
@@ -344,23 +427,34 @@ function App() {
     setSavingRating(true);
     setSaveError(null);
     try {
-      await createRating(
-        selectedDrink.id,
-        value,
-        session.user,
-        ratingSessionContext?.sessionId ?? null,
-      );
       const formattedScore = value.score.normalizedScore.toLocaleString('pl-PL', {
         maximumFractionDigits: 1,
       });
-      setRatingsRefreshKey((prev) => prev + 1);
-      setNotice(
-        ratingSessionContext
-          ? `Zapisano ocenę w grupie „${ratingSessionContext.groupName}” dla „${formatDrinkLabel(selectedDrink)}” (${formattedScore} / 100).`
-          : `Zapisano ocenę dla „${formatDrinkLabel(selectedDrink)}” (${formattedScore} / 100).`,
-      );
+
+      if (editingRating) {
+        await updateRating(editingRating.id, value, session.user);
+        setRatingsRefreshKey((prev) => prev + 1);
+        setNotice(
+          `Zaktualizowano ocenę dla „${formatDrinkLabel(selectedDrink)}” (${formattedScore} / 100).`,
+        );
+      } else {
+        await createRating(
+          selectedDrink.id,
+          value,
+          session.user,
+          ratingSessionContext?.sessionId ?? null,
+        );
+        setRatingsRefreshKey((prev) => prev + 1);
+        setNotice(
+          ratingSessionContext
+            ? `Zapisano ocenę w grupie „${ratingSessionContext.groupName}” dla „${formatDrinkLabel(selectedDrink)}” (${formattedScore} / 100).`
+            : `Zapisano ocenę dla „${formatDrinkLabel(selectedDrink)}” (${formattedScore} / 100).`,
+        );
+      }
+
       setSelectedDrink(null);
       setRatingSessionContext(null);
+      setEditingRating(null);
     } catch (err) {
       setSaveError(
         err instanceof Error
@@ -404,9 +498,14 @@ function App() {
           />
 
           <div className="app-user">
-            <span className="app-user__email" title={session.user.email ?? ''}>
-              {session.user.email}
-            </span>
+            <button
+              type="button"
+              className="app-user__name"
+              title="Przejdź do profilu"
+              onClick={() => handleSelectTab('profile')}
+            >
+              {username || 'Profil'}
+            </button>
             <button
               type="button"
               className="app-logout"
@@ -457,6 +556,9 @@ function App() {
                   {selectedDrink.style ? ` · ${selectedDrink.style}` : ''}
                   {selectedDrink.country ? ` · ${selectedDrink.country}` : ''}
                 </p>
+                {editingRating && (
+                  <span className="drink-banner__session">Edycja oceny</span>
+                )}
                 {ratingSessionContext && (
                   <span className="drink-banner__session">
                     Sesja: {ratingSessionContext.groupName}
@@ -505,8 +607,10 @@ function App() {
             </section>
 
             <RatingForm
-              key={`${selectedDrink.id}-${ratingSessionContext?.sessionId ?? 'solo'}`}
+              key={`${selectedDrink.id}-${ratingSessionContext?.sessionId ?? 'solo'}-${editingRating?.id ?? 'new'}`}
               drink={toScoringDrink(selectedDrink)}
+              initialData={editingRating?.initialData}
+              submitLabel={editingRating ? 'Zapisz zmiany' : 'Zapisz ocenę'}
               onSubmit={handleSaveRating}
               submitting={savingRating}
               submitError={saveError}
@@ -539,8 +643,10 @@ function App() {
             refreshKey={ratingsRefreshKey}
             onSelectGroup={setSelectedGroupId}
             onGroupsChanged={handleGroupsChanged}
+            onRatingsChanged={handleGroupsChanged}
             onClearInitialJoinCode={handleClearInitialJoinCode}
             onRateSession={handleRateSession}
+            onEditSessionRating={handleEditSessionRating}
             onOpenAddDrink={() => setAddModalOpen(true)}
           />
         ) : activeTab === 'profile' ? (
@@ -548,6 +654,9 @@ function App() {
             user={session.user}
             refreshKey={ratingsRefreshKey}
             onSelectDrink={handleSelectDrink}
+            onEditRating={handleEditProfileRating}
+            onRatingsChanged={handleGroupsChanged}
+            onProfileUpdated={(updated) => setUsername(updated.username)}
           />
         ) : (
           <BarView

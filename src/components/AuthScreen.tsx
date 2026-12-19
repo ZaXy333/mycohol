@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { supabase } from '../lib/supabase';
-import './AuthScreen.css';
+import '../styles/AuthScreen.css';
 
 type AuthMode = 'login' | 'signup';
 

@@ -13,7 +13,7 @@ import {
   type RatingRecord,
 } from '../lib/ratings';
 import { calculateValueForMoney, getTier, round, type Tier } from '../utils/scoring';
-import './Leaderboard.css';
+import '../styles/Leaderboard.css';
 
 type RankingScope = 'global' | 'group' | 'mine';
 type SortKey = 'score' | 'value_for_money' | 'price' | 'date';

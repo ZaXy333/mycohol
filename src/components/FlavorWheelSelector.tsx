@@ -1,6 +1,13 @@
 import { useCallback, useId, useMemo, useState } from 'react';
-import type { KeyboardEvent } from 'react';
-import './FlavorWheelSelector.css';
+import {
+  PolarAngleAxis,
+  PolarGrid,
+  PolarRadiusAxis,
+  Radar,
+  RadarChart,
+  ResponsiveContainer,
+} from 'recharts';
+import '../styles/FlavorWheelSelector.css';
 
 export type FlavorGroupId =
   | 'fruity'
@@ -160,73 +167,6 @@ const NOTE_TO_GROUP: ReadonlyMap<string, FlavorGroupId> = new Map(
   ),
 );
 
-/* --- Geometria koła SVG (8 równych wycinków po 45°) ----------------------- */
-const WHEEL_CX = 170;
-const WHEEL_CY = 170;
-const WHEEL_R_OUTER = 148;
-const WHEEL_R_INNER = 48;
-const WHEEL_R_LABEL = 100;
-
-const polarToCartesian = (cx: number, cy: number, radius: number, angleDeg: number) => {
-  const rad = (angleDeg * Math.PI) / 180;
-  return {
-    x: cx + radius * Math.cos(rad),
-    y: cy + radius * Math.sin(rad),
-  };
-};
-
-const describeRingSlice = (
-  cx: number,
-  cy: number,
-  innerRadius: number,
-  outerRadius: number,
-  startAngle: number,
-  endAngle: number,
-): string => {
-  const outerStart = polarToCartesian(cx, cy, outerRadius, startAngle);
-  const outerEnd = polarToCartesian(cx, cy, outerRadius, endAngle);
-  const innerEnd = polarToCartesian(cx, cy, innerRadius, endAngle);
-  const innerStart = polarToCartesian(cx, cy, innerRadius, startAngle);
-  const largeArc = endAngle - startAngle > 180 ? 1 : 0;
-
-  return [
-    `M ${outerStart.x.toFixed(2)} ${outerStart.y.toFixed(2)}`,
-    `A ${outerRadius} ${outerRadius} 0 ${largeArc} 1 ${outerEnd.x.toFixed(2)} ${outerEnd.y.toFixed(2)}`,
-    `L ${innerEnd.x.toFixed(2)} ${innerEnd.y.toFixed(2)}`,
-    `A ${innerRadius} ${innerRadius} 0 ${largeArc} 0 ${innerStart.x.toFixed(2)} ${innerStart.y.toFixed(2)}`,
-    'Z',
-  ].join(' ');
-};
-
-interface WheelSliceGeometry {
-  group: FlavorGroup;
-  path: string;
-  labelX: number;
-  labelY: number;
-}
-
-const WHEEL_SLICES: readonly WheelSliceGeometry[] = FLAVOR_GROUPS.map((group, index) => {
-  const step = 360 / FLAVOR_GROUPS.length;
-  const startAngle = -90 + index * step + 1.2;
-  const endAngle = -90 + (index + 1) * step - 1.2;
-  const midAngle = -90 + (index + 0.5) * step;
-  const labelPos = polarToCartesian(WHEEL_CX, WHEEL_CY, WHEEL_R_LABEL, midAngle);
-
-  return {
-    group,
-    path: describeRingSlice(
-      WHEEL_CX,
-      WHEEL_CY,
-      WHEEL_R_INNER,
-      WHEEL_R_OUTER,
-      startAngle,
-      endAngle,
-    ),
-    labelX: labelPos.x,
-    labelY: labelPos.y,
-  };
-});
-
 export interface FlavorWheelSelectorProps {
   /** Tryb kontrolowany. Jeśli pominięte – komponent trzyma stan wewnętrznie. */
   value?: string[];
@@ -299,82 +239,57 @@ const FlavorWheelSelector = ({
     return map;
   }, [selectedSet]);
 
-  const handleSliceKeyDown = useCallback(
-    (id: FlavorGroupId) => (event: KeyboardEvent<SVGGElement>) => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        toggleGroup(id);
-      }
-    },
-    [toggleGroup],
-  );
+  const { radarData, axisMax } = useMemo(() => {
+    let maxCount = 0;
+    for (const group of FLAVOR_GROUPS) {
+      const c = countsByGroup.get(group.id) ?? 0;
+      if (c > maxCount) maxCount = c;
+    }
+    const max = Math.max(4, maxCount + 1);
+    const data = FLAVOR_GROUPS.map((group) => {
+      const count = countsByGroup.get(group.id) ?? 0;
+      return {
+        category: group.name,
+        score: count === 0 ? 0.35 : 0.35 + count,
+        count,
+      };
+    });
+    return { radarData: data, axisMax: max };
+  }, [countsByGroup]);
 
   const rootClass = className ? `fw ${className}` : 'fw';
 
   return (
     <div className={rootClass}>
-      <div className="fw-wheel-wrap">
-        <svg
-          className="fw-wheel"
-          viewBox="0 0 340 340"
-          role="img"
-          aria-label="Interaktywne koło aromatyczno-smakowe – kliknij kategorię, aby rozwinąć nuty"
-        >
-          {WHEEL_SLICES.map(({ group, path, labelX, labelY }) => {
-            const count = countsByGroup.get(group.id) ?? 0;
-            const isOpen = openGroups.has(group.id);
-            const sliceClasses = [
-              'fw-wheel__slice',
-              `fw-group--${group.id}`,
-              count > 0 ? 'is-has-notes' : '',
-              isOpen ? 'is-open' : '',
-            ]
-              .filter(Boolean)
-              .join(' ');
-
-            return (
-              <g
-                key={group.id}
-                className={sliceClasses}
-                role="button"
-                tabIndex={0}
-                aria-pressed={isOpen}
-                aria-label={`${group.name} – wybranych nut: ${count}. Kliknij, aby rozwinąć kategorię.`}
-                onClick={() => toggleGroup(group.id)}
-                onKeyDown={handleSliceKeyDown(group.id)}
-              >
-                <path className="fw-wheel__path" d={path} />
-                <text
-                  className="fw-wheel__label"
-                  x={labelX}
-                  y={count > 0 ? labelY - 5 : labelY + 3}
-                >
-                  {group.name}
-                </text>
-                {count > 0 && (
-                  <text className="fw-wheel__count" x={labelX} y={labelY + 11}>
-                    {count}
-                  </text>
-                )}
-              </g>
-            );
-          })}
-
-          <circle
-            className="fw-wheel__hub"
-            cx={WHEEL_CX}
-            cy={WHEEL_CY}
-            r={WHEEL_R_INNER - 5}
-          />
-          <text className="fw-wheel__hub-num" x={WHEEL_CX} y={WHEEL_CY - 2}>
-            {selected.length}
-          </text>
-          <text className="fw-wheel__hub-sub" x={WHEEL_CX} y={WHEEL_CY + 14}>
-            {selected.length === 1 ? 'nuta' : 'nut'}
-          </text>
-        </svg>
-        <p className="fw-wheel-hint">
-          Kliknij wycinek koła, aby otworzyć lub zwinąć kategorię nut.
+      <div className="fw-radar-wrap" aria-label="Wykres radarowy profilu smakowego">
+        <div className="fw-radar-box">
+          <ResponsiveContainer width="100%" height="100%">
+            <RadarChart cx="50%" cy="50%" outerRadius="72%" data={radarData}>
+              <PolarGrid stroke="#33291d" />
+              <PolarAngleAxis
+                dataKey="category"
+                tick={{ fill: '#d6cbb8', fontSize: 11 }}
+              />
+              <PolarRadiusAxis
+                angle={90}
+                domain={[0, axisMax]}
+                tick={false}
+                axisLine={false}
+              />
+              <Radar
+                name="Profil smakowy"
+                dataKey="score"
+                stroke="#f59e0b"
+                strokeWidth={2}
+                fill="#f59e0b"
+                fillOpacity={0.45}
+                dot={{ r: 3.5, fill: '#f59e0b', stroke: '#1c1813', strokeWidth: 1.5 }}
+              />
+            </RadarChart>
+          </ResponsiveContainer>
+        </div>
+        <p className="fw-radar-hint">
+          Zaznaczaj nuty poniżej, aby zbudować profil smakowy trunku na wykresie.
         </p>
       </div>
 

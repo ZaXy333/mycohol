@@ -1,0 +1,655 @@
+/* ==========================================================================
+   ProfileView (Profil + Heatmapa + Historia ocen) – Mycohol
+   ========================================================================== */
+
+.pv {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.pv-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1.125rem;
+  padding: 1.25rem;
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 16px;
+}
+
+.pv-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 2.5rem 1.5rem;
+  text-align: center;
+  color: var(--mc-muted);
+  background: var(--mc-surface);
+  border: 1px dashed var(--mc-border);
+  border-radius: 16px;
+}
+
+.pv-state--error {
+  border-style: solid;
+  border-color: rgb(248 113 113 / 0.35);
+  color: #fecaca;
+}
+
+.pv-state__text {
+  margin: 0;
+  max-width: 30rem;
+}
+
+/* --- Nagłówek profilu ----------------------------------------------------- */
+.pv-profile__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.pv-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 3.75rem;
+  height: 3.75rem;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #1a1206;
+  background: linear-gradient(135deg, var(--mc-amber), var(--mc-amber-deep));
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.pv-avatar__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pv-profile__identity {
+  flex: 1;
+  min-width: 12rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.pv-username {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--mc-text);
+}
+
+.pv-email {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--mc-muted);
+}
+
+.pv-bio {
+  margin: 0.375rem 0 0;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: var(--mc-text);
+}
+
+.pv-bio--empty {
+  color: var(--mc-muted);
+  font-style: italic;
+}
+
+/* --- Przyciski profilu ---------------------------------------------------- */
+.pv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4375rem;
+  min-height: 2.5rem;
+  padding: 0.5rem 1rem;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: filter 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.pv-btn--primary {
+  color: #1a1206;
+  background: linear-gradient(135deg, var(--mc-amber), var(--mc-amber-deep));
+  border: 0;
+}
+
+.pv-btn--primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.pv-btn--secondary {
+  color: var(--mc-text);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+}
+
+.pv-btn--secondary:hover:not(:disabled) {
+  border-color: var(--mc-amber);
+  color: var(--mc-amber);
+}
+
+.pv-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* --- Edycja profilu ------------------------------------------------------- */
+.pv-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--mc-border);
+}
+
+.pv-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.pv-field__label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--mc-text);
+}
+
+.pv-field__counter {
+  font-size: 0.75rem;
+  text-align: right;
+  color: var(--mc-muted);
+}
+
+.pv-input,
+.pv-textarea {
+  width: 100%;
+  padding: 0.625rem 0.75rem;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--mc-text);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 10px;
+}
+
+.pv-textarea {
+  resize: vertical;
+  min-height: 4.5rem;
+}
+
+.pv-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.625rem;
+}
+
+.pv-banner {
+  margin: 0;
+  padding: 0.6875rem 0.875rem;
+  font-size: 0.875rem;
+  border-radius: 10px;
+  border: 1px solid transparent;
+}
+
+.pv-banner--success {
+  color: #bbf7d0;
+  background: rgb(74 222 128 / 0.12);
+  border-color: rgb(74 222 128 / 0.35);
+}
+
+.pv-banner--error {
+  color: #fecaca;
+  background: rgb(248 113 113 / 0.12);
+  border-color: rgb(248 113 113 / 0.35);
+}
+
+/* --- Statystyki ----------------------------------------------------------- */
+.pv-stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.75rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--mc-border);
+}
+
+@media (min-width: 640px) {
+  .pv-stats {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+.pv-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding: 0.75rem;
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 12px;
+}
+
+.pv-stat__label {
+  font-size: 0.75rem;
+  color: var(--mc-muted);
+}
+
+.pv-stat__value {
+  font-size: 1.125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-text);
+}
+
+/* --- Nagłówki sekcji ------------------------------------------------------ */
+.pv-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.pv-section-title {
+  margin: 0;
+  font-size: 1.1875rem;
+  font-weight: 700;
+  color: var(--mc-text);
+}
+
+.pv-section-sub {
+  margin: 0.125rem 0 0;
+  font-size: 0.875rem;
+  color: var(--mc-muted);
+}
+
+/* --- Heatmapa (styl GitHub) ----------------------------------------------- */
+.pv-range-switch {
+  display: inline-flex;
+  gap: 0.25rem;
+  padding: 0.1875rem;
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 10px;
+}
+
+.pv-range-switch__btn {
+  min-height: 2rem;
+  padding: 0.25rem 0.625rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--mc-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.pv-range-switch__btn.is-active {
+  color: #1a1206;
+  background: linear-gradient(135deg, var(--mc-amber), var(--mc-amber-deep));
+}
+
+.pv-hm-scroll {
+  overflow-x: auto;
+  padding-bottom: 0.375rem;
+}
+
+.pv-hm {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.pv-hm__weekdays {
+  display: grid;
+  grid-template-rows: repeat(7, 0.8125rem);
+  gap: 3px;
+  font-size: 0.6875rem;
+  line-height: 0.8125rem;
+  color: var(--mc-muted);
+  padding-bottom: 1px;
+}
+
+.pv-hm__weekdays span:nth-child(1) {
+  grid-row: 1;
+}
+
+.pv-hm__weekdays span:nth-child(2) {
+  grid-row: 3;
+}
+
+.pv-hm__weekdays span:nth-child(3) {
+  grid-row: 5;
+}
+
+.pv-hm__grid {
+  display: flex;
+  gap: 3px;
+}
+
+.pv-hm__col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pv-hm__month {
+  height: 1rem;
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  color: var(--mc-muted);
+  white-space: nowrap;
+}
+
+.pv-hm__days {
+  display: grid;
+  grid-template-rows: repeat(7, 0.8125rem);
+  gap: 3px;
+}
+
+.pv-hm__cell {
+  display: block;
+  width: 0.8125rem;
+  height: 0.8125rem;
+  border-radius: 3px;
+  background: var(--mc-surface-2);
+  border: 1px solid rgb(255 255 255 / 0.04);
+}
+
+.pv-hm__cell.is-future {
+  visibility: hidden;
+}
+
+.pv-hm__cell--l0 {
+  background: var(--mc-surface-2);
+}
+
+.pv-hm__cell--l1 {
+  background: #5c3a12;
+  border-color: #784b16;
+}
+
+.pv-hm__cell--l2 {
+  background: #9a5b13;
+  border-color: #b46a15;
+}
+
+.pv-hm__cell--l3 {
+  background: #d97706;
+  border-color: #f59e0b;
+}
+
+.pv-hm__cell--l4 {
+  background: #fbbf24;
+  border-color: #fde68a;
+}
+
+.pv-hm-legend {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.3125rem;
+  font-size: 0.75rem;
+  color: var(--mc-muted);
+}
+
+/* --- Historia ocen -------------------------------------------------------- */
+.pv-history {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+
+.pv-ratings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pv-rating-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  padding: 1rem 1.125rem;
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 16px;
+}
+
+.pv-rating-card__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.pv-rating-card__info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.pv-rating-card__badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.pv-cat {
+  padding: 0.125rem 0.5625rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border-radius: 999px;
+  color: #1a1206;
+  background: var(--mc-amber);
+}
+
+.pv-cat--beer {
+  background: #facc15;
+}
+
+.pv-cat--whisky {
+  background: #f59e0b;
+}
+
+.pv-cat--wine {
+  color: #fff1f2;
+  background: #be123c;
+}
+
+.pv-cat--other {
+  color: var(--mc-text);
+  background: #475569;
+}
+
+.pv-pill {
+  padding: 0.125rem 0.5rem;
+  font-size: 0.75rem;
+  color: var(--mc-muted);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 999px;
+}
+
+.pv-drink-link {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.375rem;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  color: var(--mc-text);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.pv-drink-link:hover .pv-drink-link__name {
+  color: var(--mc-amber);
+}
+
+.pv-drink-link__brand {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--mc-muted);
+}
+
+.pv-drink-link__name {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  transition: color 0.15s ease;
+}
+
+.pv-drink-missing {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-style: italic;
+  color: var(--mc-muted);
+}
+
+.pv-rating-card__score {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+
+.pv-rating-card__num {
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--mc-amber);
+}
+
+.pv-rating-card__sub {
+  font-size: 0.75rem;
+  color: var(--mc-muted);
+}
+
+.pv-rating-card__meta {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--mc-muted);
+}
+
+.pv-rating-card__meta strong {
+  color: var(--mc-text);
+}
+
+.pv-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pv-notes__tag {
+  padding: 0.1875rem 0.625rem;
+  font-size: 0.8125rem;
+  color: var(--mc-text);
+  background: color-mix(in srgb, var(--mc-amber) 14%, var(--mc-surface-2));
+  border: 1px solid color-mix(in srgb, var(--mc-amber) 35%, var(--mc-border));
+  border-radius: 999px;
+}
+
+.pv-rating-card__comment {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: var(--mc-text);
+  white-space: pre-wrap;
+}
+
+.pv-rating-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding-top: 0.25rem;
+}
+
+.pv-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+  min-height: 2.25rem;
+  padding: 0.375rem 0.875rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--mc-text);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.pv-copy-btn:hover {
+  border-color: var(--mc-amber);
+  color: var(--mc-amber);
+}
+
+.pv-copy-btn.is-copied {
+  color: #bbf7d0;
+  background: rgb(74 222 128 / 0.14);
+  border-color: rgb(74 222 128 / 0.4);
+}
+
+.pv-clipboard-proxy {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* --- Dostępność ----------------------------------------------------------- */
+.pv-btn:focus-visible,
+.pv-input:focus-visible,
+.pv-textarea:focus-visible,
+.pv-range-switch__btn:focus-visible,
+.pv-drink-link:focus-visible,
+.pv-copy-btn:focus-visible {
+  outline: 2px solid var(--mc-amber);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pv-btn,
+  .pv-drink-link__name,
+  .pv-copy-btn {
+    transition: none;
+  }
+}

@@ -1,6 +1,7 @@
 import type { User } from '@supabase/supabase-js';
 import type { RatingFormValue } from '../components/RatingForm';
 import type { Drink } from '../utils/scoring';
+import { ensureUserProfile } from './profile';
 import { supabase } from './supabase';
 
 export type DrinkCategory = 'beer' | 'whisky' | 'wine' | 'other';
@@ -92,50 +93,6 @@ export const toScoringDrink = (drink: DrinkRecord): Drink => ({
   price: drink.price,
   abv: drink.abv,
 });
-
-/**
- * Zapewnia istnienie rekordu w tabeli `profiles` dla zalogowanego użytkownika,
- * ponieważ `drinks.created_by` oraz `ratings.user_id` wskazują na `profiles(id)`.
- */
-export const ensureUserProfile = async (user: User): Promise<void> => {
-  const { data: existing, error: selectError } = await supabase
-    .from('profiles')
-    .select('id')
-    .eq('id', user.id)
-    .maybeSingle();
-
-  if (selectError) {
-    throw new Error(`Nie udało się sprawdzić profilu użytkownika: ${selectError.message}`);
-  }
-  if (existing) return;
-
-  const baseUsername =
-    user.email
-      ?.split('@')[0]
-      .replace(/[^a-zA-Z0-9._-]/g, '_')
-      .slice(0, 24) || `user_${user.id.slice(0, 8)}`;
-
-  const { error: insertError } = await supabase.from('profiles').insert({
-    id: user.id,
-    username: baseUsername,
-  });
-
-  if (!insertError) return;
-
-  if (insertError.code === '23505') {
-    const fallbackUsername = `${baseUsername.slice(0, 18)}_${user.id.slice(0, 6)}`;
-    const { error: retryError } = await supabase.from('profiles').insert({
-      id: user.id,
-      username: fallbackUsername,
-    });
-    if (retryError && retryError.code !== '23505') {
-      throw new Error(`Nie udało się utworzyć profilu użytkownika: ${retryError.message}`);
-    }
-    return;
-  }
-
-  throw new Error(`Nie udało się utworzyć profilu użytkownika: ${insertError.message}`);
-};
 
 export const fetchDrinks = async (): Promise<DrinkRecord[]> => {
   const { data, error } = await supabase

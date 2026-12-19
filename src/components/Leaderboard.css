@@ -1,0 +1,444 @@
+/* ==========================================================================
+   Leaderboard (Ranking) – Mycohol
+   ========================================================================== */
+
+.lb {
+  display: flex;
+  flex-direction: column;
+  gap: 1.125rem;
+}
+
+.lb-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.lb-heading-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.lb-title {
+  margin: 0;
+  font-size: 1.625rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--mc-text);
+}
+
+.lb-subtitle {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--mc-muted);
+}
+
+.lb-export-btn,
+.lb-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  padding: 0.5rem 1rem;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--mc-text);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.lb-export-btn:hover:not(:disabled),
+.lb-retry-btn:hover:not(:disabled) {
+  border-color: var(--mc-amber);
+  color: var(--mc-amber);
+}
+
+.lb-export-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* --- Przełączniki zakresu i TOP/DOWN 10 ----------------------------------- */
+.lb-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.lb-segment {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 12px;
+}
+
+.lb-segment__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  padding: 0.375rem 0.875rem;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--mc-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.lb-segment__btn:hover {
+  color: var(--mc-text);
+}
+
+.lb-segment__btn.is-active {
+  color: #1a1206;
+  background: linear-gradient(135deg, var(--mc-amber), var(--mc-amber-deep));
+}
+
+/* --- Kategorie i sortowanie ----------------------------------------------- */
+.lb-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+@media (min-width: 760px) {
+  .lb-controls {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+.lb-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.lb-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+  padding: 0.375rem 0.875rem;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--mc-muted);
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.lb-filter-btn:hover {
+  color: var(--mc-text);
+  border-color: color-mix(in srgb, var(--mc-amber) 45%, var(--mc-border));
+}
+
+.lb-filter-btn.is-active {
+  color: #1a1206;
+  background: linear-gradient(135deg, var(--mc-amber), var(--mc-amber-deep));
+  border-color: transparent;
+}
+
+.lb-filter-btn__count {
+  padding: 0.0625rem 0.4375rem;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+}
+
+.lb-filter-btn.is-active .lb-filter-btn__count {
+  background: rgb(26 18 6 / 0.18);
+}
+
+.lb-sort {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.lb-sort__label {
+  font-size: 0.875rem;
+  color: var(--mc-muted);
+  white-space: nowrap;
+}
+
+.lb-sort__select {
+  min-height: 2.375rem;
+  padding: 0.375rem 0.75rem;
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--mc-text);
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+/* --- Stany puste / ładowanie / błąd --------------------------------------- */
+.lb-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 3rem 1.5rem;
+  text-align: center;
+  color: var(--mc-muted);
+  background: var(--mc-surface);
+  border: 1px dashed var(--mc-border);
+  border-radius: 16px;
+}
+
+.lb-state--error {
+  border-style: solid;
+  border-color: rgb(248 113 113 / 0.35);
+  color: #fecaca;
+}
+
+.lb-state__icon {
+  color: var(--mc-amber);
+  opacity: 0.7;
+}
+
+.lb-state__text {
+  margin: 0;
+  max-width: 30rem;
+}
+
+/* --- Lista pozycji rankingu ----------------------------------------------- */
+.lb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lb-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.875rem;
+  width: 100%;
+  padding: 0.9375rem 1.125rem;
+  font: inherit;
+  text-align: left;
+  color: var(--mc-text);
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 16px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.lb-row:hover {
+  background: var(--mc-surface-2);
+  border-color: color-mix(in srgb, var(--mc-amber) 55%, var(--mc-border));
+}
+
+.lb-rank {
+  display: grid;
+  place-items: center;
+  min-width: 2.75rem;
+  height: 2.75rem;
+  padding: 0 0.375rem;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  border-radius: 12px;
+  color: var(--mc-muted);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+}
+
+.lb-rank--gold {
+  color: #1a1206;
+  background: linear-gradient(135deg, #fde68a, #f59e0b);
+  border-color: transparent;
+}
+
+.lb-rank--silver {
+  color: #111827;
+  background: linear-gradient(135deg, #f3f4f6, #9ca3af);
+  border-color: transparent;
+}
+
+.lb-rank--bronze {
+  color: #1a1206;
+  background: linear-gradient(135deg, #fdba74, #c2410c);
+  border-color: transparent;
+}
+
+.lb-rank--down {
+  color: #fecaca;
+  background: rgb(248 113 113 / 0.14);
+  border-color: rgb(248 113 113 / 0.35);
+}
+
+.lb-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3125rem;
+  min-width: 0;
+}
+
+.lb-info__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.lb-cat {
+  padding: 0.125rem 0.5625rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border-radius: 999px;
+  color: #1a1206;
+  background: var(--mc-amber);
+}
+
+.lb-cat--beer {
+  background: #facc15;
+}
+
+.lb-cat--whisky {
+  background: #f59e0b;
+}
+
+.lb-cat--wine {
+  color: #fff1f2;
+  background: #be123c;
+}
+
+.lb-cat--other {
+  color: var(--mc-text);
+  background: #475569;
+}
+
+.lb-pill {
+  padding: 0.125rem 0.5rem;
+  font-size: 0.725rem;
+  color: var(--mc-muted);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 999px;
+}
+
+.lb-info__title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+}
+
+.lb-info__brand {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--mc-muted);
+}
+
+.lb-info__name {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--mc-text);
+}
+
+.lb-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.875rem;
+  font-size: 0.8125rem;
+  color: var(--mc-muted);
+}
+
+.lb-meta strong {
+  color: var(--mc-text);
+  font-weight: 600;
+}
+
+.lb-score {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.125rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.lb-score__num {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--mc-amber);
+}
+
+.lb-score__sub {
+  font-size: 0.75rem;
+  color: var(--mc-muted);
+  white-space: nowrap;
+}
+
+@media (max-width: 559px) {
+  .lb-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 0.875rem;
+  }
+
+  .lb-score {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 0.375rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--mc-border);
+  }
+}
+
+/* --- Dostępność ----------------------------------------------------------- */
+.lb-export-btn:focus-visible,
+.lb-retry-btn:focus-visible,
+.lb-segment__btn:focus-visible,
+.lb-filter-btn:focus-visible,
+.lb-sort__select:focus-visible,
+.lb-row:focus-visible {
+  outline: 2px solid var(--mc-amber);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lb-export-btn,
+  .lb-retry-btn,
+  .lb-segment__btn,
+  .lb-filter-btn,
+  .lb-row {
+    transition: none;
+  }
+}

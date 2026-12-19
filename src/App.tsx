@@ -2,8 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { ArrowLeft, CheckCircle2, LogOut, Wine, X } from 'lucide-react';
 import AddDrinkModal from './components/AddDrinkModal';
+import AppNav, { type AppTab } from './components/AppNav';
 import AuthScreen from './components/AuthScreen';
 import DrinksList from './components/DrinksList';
+import Leaderboard from './components/Leaderboard';
+import ProfileView from './components/ProfileView';
 import RatingForm, { type RatingFormValue } from './components/RatingForm';
 import {
   createRating,
@@ -18,10 +21,19 @@ import './App.css';
 const formatDrinkLabel = (drink: DrinkRecord): string =>
   drink.brand ? `${drink.brand} ${drink.name}` : drink.name;
 
+const BACK_LABELS: Record<AppTab, string> = {
+  base: 'Wróć do bazy trunków',
+  ranking: 'Wróć do rankingu',
+  profile: 'Wróć do profilu',
+};
+
 function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<AppTab>('base');
+  const [ratingsRefreshKey, setRatingsRefreshKey] = useState(0);
 
   const [drinks, setDrinks] = useState<DrinkRecord[]>([]);
   const [drinksLoading, setDrinksLoading] = useState(true);
@@ -51,6 +63,7 @@ function App() {
       setSession(nextSession);
       setAuthLoading(false);
       if (!nextSession) {
+        setActiveTab('base');
         setDrinks([]);
         setDrinksLoading(true);
         setDrinksError(null);
@@ -108,13 +121,19 @@ function App() {
     }
   };
 
+  const handleSelectTab = (tab: AppTab) => {
+    setActiveTab(tab);
+    setSelectedDrink(null);
+    setSaveError(null);
+  };
+
   const handleSelectDrink = (drink: DrinkRecord) => {
     setSelectedDrink(drink);
     setSaveError(null);
     setNotice(null);
   };
 
-  const handleBackToList = () => {
+  const handleBackFromRating = () => {
     setSelectedDrink(null);
     setSaveError(null);
   };
@@ -134,6 +153,7 @@ function App() {
       const formattedScore = value.score.normalizedScore.toLocaleString('pl-PL', {
         maximumFractionDigits: 1,
       });
+      setRatingsRefreshKey((prev) => prev + 1);
       setNotice(
         `Zapisano ocenę dla „${formatDrinkLabel(selectedDrink)}” (${formattedScore} / 100).`,
       );
@@ -168,11 +188,17 @@ function App() {
           <button
             type="button"
             className="app-brand"
-            onClick={handleBackToList}
+            onClick={() => handleSelectTab('base')}
           >
             <Wine size={20} aria-hidden="true" />
             <span>Mycohol</span>
           </button>
+
+          <AppNav
+            activeTab={activeTab}
+            onSelectTab={handleSelectTab}
+            variant="top"
+          />
 
           <div className="app-user">
             <span className="app-user__email" title={session.user.email ?? ''}>
@@ -213,11 +239,11 @@ function App() {
               <button
                 type="button"
                 className="app-back-btn"
-                onClick={handleBackToList}
+                onClick={handleBackFromRating}
                 disabled={savingRating}
               >
                 <ArrowLeft size={16} aria-hidden="true" />
-                <span>Wróć do listy trunków</span>
+                <span>{BACK_LABELS[activeTab]}</span>
               </button>
             </div>
 
@@ -275,7 +301,7 @@ function App() {
               submitError={saveError}
             />
           </>
-        ) : (
+        ) : activeTab === 'base' ? (
           <DrinksList
             drinks={drinks}
             loading={drinksLoading}
@@ -284,8 +310,26 @@ function App() {
             onAddClick={() => setAddModalOpen(true)}
             onRetry={handleRetryDrinks}
           />
+        ) : activeTab === 'ranking' ? (
+          <Leaderboard
+            userId={session.user.id}
+            refreshKey={ratingsRefreshKey}
+            onSelectDrink={handleSelectDrink}
+          />
+        ) : (
+          <ProfileView
+            user={session.user}
+            refreshKey={ratingsRefreshKey}
+            onSelectDrink={handleSelectDrink}
+          />
         )}
       </main>
+
+      <AppNav
+        activeTab={activeTab}
+        onSelectTab={handleSelectTab}
+        variant="bottom"
+      />
 
       {addModalOpen && (
         <AddDrinkModal

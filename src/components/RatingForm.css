@@ -1,0 +1,494 @@
+/* ==========================================================================
+   RatingForm – Mycohol
+   Ciemny motyw, akcenty bursztynowo-złote (#d97706 / #f59e0b)
+   ========================================================================== */
+
+.rf {
+  --rf-surface: #1c1813;
+  --rf-surface-2: #251f17;
+  --rf-border: #33291d;
+  --rf-text: #f4ede2;
+  --rf-muted: #a39785;
+  --rf-amber: #f59e0b;
+  --rf-amber-deep: #d97706;
+  --rf-danger: #f87171;
+  --rf-radius: 16px;
+
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  max-width: 1040px;
+  margin: 0 auto;
+  color: var(--rf-text);
+}
+
+/* --- Przełącznik trybu ---------------------------------------------------- */
+.rf-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background: var(--rf-surface);
+  border: 1px solid var(--rf-border);
+  border-radius: 14px;
+}
+
+.rf-modes__btn {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--rf-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.rf-modes__btn:hover {
+  color: var(--rf-text);
+}
+
+.rf-modes__btn.is-active {
+  color: #1a1206;
+  background: linear-gradient(135deg, var(--rf-amber), var(--rf-amber-deep));
+}
+
+/* --- Układ: podgląd + pola ------------------------------------------------ */
+.rf-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.rf-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+@media (min-width: 880px) {
+  .rf-layout {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+  }
+
+  .rf-preview {
+    grid-column: 2;
+    grid-row: 1;
+    top: 1rem;
+  }
+
+  .rf-body {
+    grid-column: 1;
+    grid-row: 1;
+  }
+}
+
+/* --- Podgląd wyniku ------------------------------------------------------- */
+.rf-preview {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem 1.125rem;
+  background: var(--rf-surface-2);
+  border: 1px solid color-mix(in srgb, var(--rf-amber) 40%, var(--rf-border));
+  border-radius: var(--rf-radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+}
+
+.rf-preview__placeholder {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--rf-muted);
+}
+
+.rf-preview__main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.rf-preview__more {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--rf-muted);
+}
+
+.rf-preview__stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr));
+  gap: 0.75rem;
+}
+
+@media (max-width: 879px) {
+  .rf-preview {
+    padding: 0.75rem 1rem;
+    gap: 0.5rem;
+  }
+
+  .rf-preview__more {
+    display: none;
+  }
+}
+
+.rf-score {
+  display: flex;
+  align-items: baseline;
+  gap: 0.375rem;
+  margin: 0;
+}
+
+.rf-score__num {
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--rf-amber);
+  font-variant-numeric: tabular-nums;
+}
+
+.rf-score__max {
+  font-size: 1rem;
+  color: var(--rf-muted);
+}
+
+.rf-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.rf-stat__label {
+  font-size: 0.75rem;
+  color: var(--rf-muted);
+}
+
+.rf-stat__value {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.rf-stat__note {
+  font-size: 0.75rem;
+  color: var(--rf-muted);
+}
+
+/* --- Badge i tier --------------------------------------------------------- */
+.rf-badge {
+  padding: 0.3125rem 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  color: #1a1206;
+  background: var(--rf-amber);
+  border-radius: 999px;
+}
+
+.rf-badge--below      { color: var(--rf-text); background: #4b5563; }
+.rf-badge--mix        { color: #1a1206; background: #fb923c; }
+.rf-badge--beginner   { color: #1a1206; background: #fbbf24; }
+.rf-badge--worth      { color: #1a1206; background: #facc15; }
+.rf-badge--verygood   { color: #1a1206; background: #a3e635; }
+.rf-badge--great      { color: #1a1206; background: #4ade80; }
+.rf-badge--outstanding {
+  color: #1a1206;
+  background: linear-gradient(135deg, #fde68a, #f59e0b);
+}
+
+.rf-tier {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 0.25rem;
+}
+
+.rf-tier__seg {
+  height: 0.375rem;
+  background: var(--rf-border);
+  border-radius: 999px;
+  transition: background-color 0.2s ease;
+}
+
+.rf-tier__seg.is-on {
+  background: linear-gradient(90deg, var(--rf-amber-deep), var(--rf-amber));
+}
+
+/* --- Karty ---------------------------------------------------------------- */
+.rf-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.125rem;
+  background: var(--rf-surface);
+  border: 1px solid var(--rf-border);
+  border-radius: var(--rf-radius);
+}
+
+.rf-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.rf-card__title {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.rf-card__title--label {
+  display: block;
+}
+
+.rf-card__lead {
+  margin: -0.25rem 0 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--rf-muted);
+}
+
+/* --- Wariant trybu prostego ---------------------------------------------- */
+.rf-variants {
+  display: inline-flex;
+  padding: 0.125rem;
+  background: var(--rf-surface-2);
+  border: 1px solid var(--rf-border);
+  border-radius: 999px;
+}
+
+.rf-variants__btn {
+  min-height: 2rem;
+  padding: 0.25rem 0.875rem;
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--rf-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.rf-variants__btn.is-active {
+  color: var(--rf-text);
+  background: color-mix(in srgb, var(--rf-amber) 25%, transparent);
+}
+
+/* --- Pole oceny (suwak + liczba) ----------------------------------------- */
+.rf-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.rf-field__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.rf-field__label {
+  font-weight: 600;
+}
+
+.rf-field__req {
+  margin-left: 0.25rem;
+  color: var(--rf-amber);
+}
+
+.rf-field__badge {
+  padding: 0.125rem 0.5rem;
+  font-size: 0.75rem;
+  color: var(--rf-muted);
+  background: var(--rf-surface-2);
+  border-radius: 999px;
+}
+
+.rf-field__hint {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--rf-muted);
+}
+
+.rf-field__controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.rf-field.is-empty .rf-range {
+  opacity: 0.45;
+}
+
+.rf-range {
+  flex: 1;
+  min-width: 0;
+  height: 2.25rem;
+  margin: 0;
+  accent-color: var(--rf-amber);
+  cursor: pointer;
+}
+
+.rf-number {
+  flex: none;
+  width: 4.75rem;
+  min-height: 2.5rem;
+  padding: 0.375rem 0.5rem;
+  font: inherit;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--rf-text);
+  background: var(--rf-surface-2);
+  border: 1px solid var(--rf-border);
+  border-radius: 10px;
+}
+
+.rf-number::placeholder {
+  color: var(--rf-muted);
+}
+
+.rf-field__clear {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  font: inherit;
+  font-size: 1.25rem;
+  line-height: 1;
+  color: var(--rf-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.rf-field__clear:hover:not(:disabled) {
+  color: var(--rf-text);
+  background: var(--rf-surface-2);
+}
+
+.rf-field__clear:disabled {
+  visibility: hidden;
+}
+
+/* --- Komentarz ------------------------------------------------------------ */
+.rf-textarea {
+  width: 100%;
+  min-height: 6rem;
+  padding: 0.75rem;
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--rf-text);
+  background: var(--rf-surface-2);
+  border: 1px solid var(--rf-border);
+  border-radius: 10px;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.rf-textarea::placeholder {
+  color: var(--rf-muted);
+}
+
+.rf-counter {
+  margin: -0.5rem 0 0;
+  font-size: 0.75rem;
+  text-align: right;
+  color: var(--rf-muted);
+}
+
+/* --- Akcje ---------------------------------------------------------------- */
+.rf-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.rf-btn {
+  min-height: 3rem;
+  padding: 0.625rem 1.25rem;
+  font: inherit;
+  font-weight: 600;
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: filter 0.15s ease, opacity 0.15s ease;
+}
+
+.rf-btn--primary {
+  color: #1a1206;
+  background: linear-gradient(135deg, var(--rf-amber), var(--rf-amber-deep));
+}
+
+.rf-btn--primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.rf-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.rf-actions__status {
+  min-height: 1.25rem;
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--rf-amber);
+}
+
+.rf-actions__status.is-error {
+  color: var(--rf-danger);
+}
+
+@media (min-width: 560px) {
+  .rf-actions {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+/* --- Ukryty textarea używany jako fallback kopiowania --------------------- */
+.rf-clipboard-proxy {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* --- Dostępność ----------------------------------------------------------- */
+.rf-modes__btn:focus-visible,
+.rf-variants__btn:focus-visible,
+.rf-number:focus-visible,
+.rf-textarea:focus-visible,
+.rf-range:focus-visible,
+.rf-field__clear:focus-visible,
+.rf-btn:focus-visible {
+  outline: 2px solid var(--rf-amber);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rf-modes__btn,
+  .rf-tier__seg,
+  .rf-btn {
+    transition: none;
+  }
+}

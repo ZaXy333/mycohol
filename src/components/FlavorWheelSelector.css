@@ -1,0 +1,265 @@
+/* ==========================================================================
+   FlavorWheelSelector – Mycohol
+   ========================================================================== */
+
+.fw {
+  --fw-surface: #1c1813;
+  --fw-surface-2: #251f17;
+  --fw-border: #33291d;
+  --fw-text: #f4ede2;
+  --fw-muted: #a39785;
+  --fw-amber: #f59e0b;
+  --fw-color: var(--fw-amber);
+
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  color: var(--fw-text);
+}
+
+/* --- Kolory grup (używane przez sekcje i wybrane tagi) -------------------- */
+.fw-group--fruity       { --fw-color: #f43f5e; }
+.fw-group--dessert      { --fw-color: #f59e0b; }
+.fw-group--woody        { --fw-color: #c68a4a; }
+.fw-group--earthy       { --fw-color: #84cc16; }
+.fw-group--smoky        { --fw-color: #94a3b8; }
+.fw-group--chemical     { --fw-color: #a855f7; }
+.fw-group--chemesthesis { --fw-color: #22d3ee; }
+.fw-group--organic      { --fw-color: #2dd4bf; }
+
+/* --- Podsumowanie wyboru -------------------------------------------------- */
+.fw-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding: 0.875rem 1rem;
+  background: var(--fw-surface-2);
+  border: 1px dashed var(--fw-border);
+  border-radius: 12px;
+}
+
+.fw-summary__empty,
+.fw-summary__limit {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--fw-muted);
+}
+
+.fw-summary__limit {
+  color: var(--fw-amber);
+}
+
+.fw-summary__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fw-clear {
+  padding: 0.25rem 0;
+  font: inherit;
+  font-size: 0.8125rem;
+  color: var(--fw-muted);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.fw-clear:hover {
+  color: var(--fw-text);
+}
+
+/* --- Grupy (akordeon) ----------------------------------------------------- */
+.fw-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.fw-group {
+  background: var(--fw-surface);
+  border: 1px solid var(--fw-border);
+  border-radius: 14px;
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.fw-group.is-open {
+  border-color: color-mix(in srgb, var(--fw-color) 45%, var(--fw-border));
+}
+
+.fw-group__heading {
+  margin: 0;
+  font: inherit;
+}
+
+.fw-group__toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0.5rem 1rem 0.5rem 0.875rem;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.fw-group__toggle:hover {
+  background: color-mix(in srgb, var(--fw-color) 6%, transparent);
+}
+
+.fw-group__swatch {
+  flex: none;
+  width: 0.25rem;
+  align-self: stretch;
+  min-height: 1.75rem;
+  background: var(--fw-color);
+  border-radius: 999px;
+}
+
+.fw-group__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fw-group__name {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.fw-group__hint {
+  font-size: 0.8125rem;
+  color: var(--fw-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fw-group__count {
+  flex: none;
+  min-width: 1.5rem;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.25rem;
+  text-align: center;
+  color: #1a1206;
+  background: var(--fw-color);
+  border-radius: 999px;
+}
+
+.fw-group__chevron {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin: 0 0.25rem;
+  border-right: 2px solid var(--fw-muted);
+  border-bottom: 2px solid var(--fw-muted);
+  transform: rotate(45deg);
+  transition: transform 0.2s ease;
+}
+
+.fw-group.is-open .fw-group__chevron {
+  transform: rotate(-135deg);
+}
+
+.fw-group__panel {
+  padding: 0.25rem 1rem 1rem 1.375rem;
+}
+
+/* --- Tagi ----------------------------------------------------------------- */
+.fw-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fw-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  padding: 0.375rem 0.875rem;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--fw-text);
+  background: transparent;
+  border: 1px solid var(--fw-border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.fw-tag:hover:not(:disabled) {
+  border-color: var(--fw-color);
+}
+
+.fw-tag.is-selected,
+.fw-tag--selected {
+  color: var(--fw-text);
+  background: color-mix(in srgb, var(--fw-color) 24%, transparent);
+  border-color: var(--fw-color);
+}
+
+.fw-tag--selected {
+  min-height: 2rem;
+  padding: 0.25rem 0.625rem 0.25rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+.fw-tag__remove {
+  font-size: 1.125rem;
+  line-height: 1;
+  color: var(--fw-muted);
+}
+
+.fw-tag--selected:hover .fw-tag__remove {
+  color: var(--fw-text);
+}
+
+.fw-tag:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* --- Dostępność ------------------------------------------------------------ */
+.fw-group__toggle:focus-visible,
+.fw-tag:focus-visible,
+.fw-clear:focus-visible {
+  outline: 2px solid var(--fw-amber);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fw-group,
+  .fw-group__chevron,
+  .fw-tag {
+    transition: none;
+  }
+}
+
+@media (min-width: 720px) {
+  .fw-groups {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+}

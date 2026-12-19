@@ -647,6 +647,7 @@ function App() {
             onClearInitialJoinCode={handleClearInitialJoinCode}
             onRateSession={handleRateSession}
             onEditSessionRating={handleEditSessionRating}
+            onSelectDrink={handleSelectDrink}
             onOpenAddDrink={() => setAddModalOpen(true)}
           />
         ) : activeTab === 'profile' ? (

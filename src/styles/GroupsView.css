@@ -56,6 +56,71 @@
   align-items: center;
 }
 
+/* --- Przełącznik Grupy | Znajomi ------------------------------------------ */
+.gv-subtabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 14px;
+}
+
+.gv-subtabs__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4375rem;
+  min-height: 2.625rem;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--mc-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.gv-subtabs__btn:hover {
+  color: var(--mc-text);
+}
+
+.gv-subtabs__btn.is-active {
+  color: #1a1206;
+  background: linear-gradient(135deg, var(--mc-amber), var(--mc-amber-deep));
+}
+
+.gv-subtabs__count {
+  padding: 0.0625rem 0.4375rem;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+}
+
+.gv-subtabs__btn.is-active .gv-subtabs__count {
+  background: rgb(26 18 6 / 0.18);
+}
+
+.gv-subtabs__badge {
+  padding: 0.0625rem 0.4375rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  border-radius: 999px;
+  color: #1a1206;
+  background: var(--mc-amber);
+}
+
+.gv-subtabs__btn.is-active .gv-subtabs__badge {
+  color: var(--mc-amber);
+  background: #1a1206;
+}
+
 /* --- Przyciski i karty wspólne -------------------------------------------- */
 .gv-card {
   display: flex;
@@ -812,6 +877,7 @@
 
 /* --- Dostępność ----------------------------------------------------------- */
 .gv-btn:focus-visible,
+.gv-subtabs__btn:focus-visible,
 .gv-group-card:focus-visible,
 .gv-copy-btn:focus-visible,
 .gv-mini-btn:focus-visible,

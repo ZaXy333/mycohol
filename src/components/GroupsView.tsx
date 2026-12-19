@@ -12,10 +12,12 @@ import {
   Plus,
   Star,
   Trash2,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import { deleteRating, getCategoryLabel, type DrinkRecord } from '../lib/drinks';
+import { fetchFriendships } from '../lib/friends';
 import {
   buildInviteLink,
   createGroup,
@@ -32,8 +34,10 @@ import {
 } from '../lib/groups';
 import { round } from '../utils/scoring';
 import ConfirmModal from './ConfirmModal';
+import FriendsSection from './FriendsSection';
 import '../styles/GroupsView.css';
 
+type GroupsSubTab = 'groups' | 'friends';
 type ActiveModal = 'none' | 'create' | 'join' | 'new-session' | 'edit-session';
 
 type PendingDelete =
@@ -123,6 +127,7 @@ export interface GroupsViewProps {
     session: TastingSessionRecord,
     groupName: string,
   ) => void;
+  onSelectDrink?: (drink: DrinkRecord) => void;
   onOpenAddDrink: () => void;
 }
 
@@ -138,9 +143,13 @@ const GroupsView = ({
   onClearInitialJoinCode,
   onRateSession,
   onEditSessionRating,
+  onSelectDrink,
   onOpenAddDrink,
 }: GroupsViewProps) => {
   const formId = useId();
+
+  const [subTab, setSubTab] = useState<GroupsSubTab>('groups');
+  const [incomingFriendsCount, setIncomingFriendsCount] = useState(0);
 
   const [groups, setGroups] = useState<GroupRecord[]>([]);
   const [groupsLoading, setGroupsLoading] = useState(true);
@@ -173,6 +182,21 @@ const GroupsView = ({
   const copyTimerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(copyTimerRef.current), []);
+
+  // Pobieranie liczby oczekujących zaproszeń do znajomych (dla plakietki na zakładce)
+  useEffect(() => {
+    let active = true;
+    fetchFriendships(user)
+      .then((bundle) => {
+        if (active) setIncomingFriendsCount(bundle.incoming.length);
+      })
+      .catch(() => {
+        /* nie blokujemy widoku grup, jeśli tabela friendships nie jest jeszcze gotowa */
+      });
+    return () => {
+      active = false;
+    };
+  }, [user, refreshKey]);
 
   // Pobieranie listy moich grup
   useEffect(() => {
@@ -1058,41 +1082,85 @@ const GroupsView = ({
   }
 
   /* ------------------------------------------------------------------------ */
-  /* Lista moich grup                                                         */
+  /* Lista moich grup / zakładka Znajomi                                      */
   /* ------------------------------------------------------------------------ */
   return (
     <section className="gv" aria-labelledby="gv-heading">
       <div className="gv-top">
         <div className="gv-heading-group">
           <h1 id="gv-heading" className="gv-title">
-            Grupy degustacyjne
+            {subTab === 'groups' ? 'Grupy degustacyjne' : 'Znajomi'}
           </h1>
           <p className="gv-subtitle">
-            Twórz prywatne grupy ze znajomymi, organizuj wspólne sesje i porównuj oceny.
+            {subTab === 'groups'
+              ? 'Twórz prywatne grupy ze znajomymi, organizuj wspólne sesje i porównuj oceny.'
+              : 'Wyszukuj znajomych po nicku, akceptuj zaproszenia i przeglądaj ich ostatnie oceny.'}
           </p>
         </div>
 
-        <div className="gv-top-actions">
-          <button
-            type="button"
-            className="gv-btn gv-btn--secondary"
-            onClick={() => openModal('join')}
-          >
-            <KeyRound size={16} aria-hidden="true" />
-            <span>Dołącz kodem</span>
-          </button>
-          <button
-            type="button"
-            className="gv-btn gv-btn--primary"
-            onClick={() => openModal('create')}
-          >
-            <Plus size={18} aria-hidden="true" />
-            <span>Utwórz grupę</span>
-          </button>
-        </div>
+        {subTab === 'groups' && (
+          <div className="gv-top-actions">
+            <button
+              type="button"
+              className="gv-btn gv-btn--secondary"
+              onClick={() => openModal('join')}
+            >
+              <KeyRound size={16} aria-hidden="true" />
+              <span>Dołącz kodem</span>
+            </button>
+            <button
+              type="button"
+              className="gv-btn gv-btn--primary"
+              onClick={() => openModal('create')}
+            >
+              <Plus size={18} aria-hidden="true" />
+              <span>Utwórz grupę</span>
+            </button>
+          </div>
+        )}
       </div>
 
-      {groupsLoading ? (
+      <div className="gv-subtabs" role="tablist" aria-label="Grupy i znajomi">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'groups'}
+          className={`gv-subtabs__btn${subTab === 'groups' ? ' is-active' : ''}`}
+          onClick={() => setSubTab('groups')}
+        >
+          <Users size={16} aria-hidden="true" />
+          <span>Grupy</span>
+          <span className="gv-subtabs__count">{groups.length}</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'friends'}
+          className={`gv-subtabs__btn${subTab === 'friends' ? ' is-active' : ''}`}
+          onClick={() => setSubTab('friends')}
+        >
+          <UserPlus size={16} aria-hidden="true" />
+          <span>Znajomi</span>
+          {incomingFriendsCount > 0 && (
+            <span
+              className="gv-subtabs__badge"
+              aria-label={`Oczekujące zaproszenia: ${incomingFriendsCount}`}
+            >
+              {incomingFriendsCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {subTab === 'friends' ? (
+        <FriendsSection
+          user={user}
+          refreshKey={refreshKey}
+          onSelectDrink={onSelectDrink}
+          onIncomingCountChange={setIncomingFriendsCount}
+        />
+      ) : groupsLoading ? (
         <div className="gv-state" role="status" aria-live="polite">
           Ładowanie grup…
         </div>

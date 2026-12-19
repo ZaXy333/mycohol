@@ -1,0 +1,683 @@
+/* ==========================================================================
+   FriendsSection (Znajomi) – Mycohol
+   ========================================================================== */
+
+.fs {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.fs-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.fs-nav-row {
+  display: flex;
+  align-items: center;
+}
+
+.fs-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  padding: 1.125rem;
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 16px;
+}
+
+.fs-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.fs-section-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.fs-section-title {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: var(--mc-text);
+}
+
+.fs-section-sub {
+  margin: 0.125rem 0 0;
+  font-size: 0.875rem;
+  color: var(--mc-muted);
+}
+
+.fs-muted {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--mc-muted);
+}
+
+.fs-error {
+  margin: 0;
+  padding: 0.6875rem 0.875rem;
+  font-size: 0.875rem;
+  color: #fecaca;
+  background: rgb(248 113 113 / 0.12);
+  border: 1px solid rgb(248 113 113 / 0.35);
+  border-radius: 10px;
+}
+
+.fs-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 2.5rem 1.5rem;
+  text-align: center;
+  color: var(--mc-muted);
+  background: var(--mc-surface);
+  border: 1px dashed var(--mc-border);
+  border-radius: 16px;
+}
+
+.fs-state--error {
+  border-style: solid;
+  border-color: rgb(248 113 113 / 0.35);
+  color: #fecaca;
+}
+
+.fs-state__icon {
+  color: var(--mc-amber);
+  opacity: 0.75;
+}
+
+.fs-state__text {
+  margin: 0;
+  max-width: 30rem;
+}
+
+/* --- Wyszukiwarka --------------------------------------------------------- */
+.fs-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.fs-search__icon {
+  position: absolute;
+  left: 0.875rem;
+  color: var(--mc-muted);
+  pointer-events: none;
+}
+
+.fs-search__input {
+  width: 100%;
+  min-height: 2.625rem;
+  padding: 0.5rem 2.375rem 0.5rem 2.5rem;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--mc-text);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 12px;
+  transition: border-color 0.15s ease;
+}
+
+.fs-search__input::placeholder {
+  color: var(--mc-muted);
+}
+
+.fs-search__input:hover {
+  border-color: color-mix(in srgb, var(--mc-amber) 45%, var(--mc-border));
+}
+
+.fs-search__clear {
+  position: absolute;
+  right: 0.375rem;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  color: var(--mc-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.fs-search__clear:hover {
+  color: var(--mc-text);
+  background: var(--mc-surface);
+}
+
+.fs-search-results {
+  padding-top: 0.25rem;
+}
+
+/* --- Listy i wiersze użytkowników ----------------------------------------- */
+.fs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fs-user-row,
+.fs-request-card {
+  display: flex;
+  flex-wrap: wrap;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.fs-user-row {
+  padding: 0.6875rem 0.875rem;
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 12px;
+}
+
+.fs-user-row__main {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.fs-user-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.fs-user-row__name {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--mc-text);
+}
+
+.fs-user-row__bio {
+  font-size: 0.8125rem;
+  color: var(--mc-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fs-user-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* --- Avatar --------------------------------------------------------------- */
+.fs-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #1a1206;
+  background: linear-gradient(135deg, var(--mc-amber), var(--mc-amber-deep));
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.fs-avatar__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* --- Przyciski i etykiety ------------------------------------------------- */
+.fs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  padding: 0.375rem 0.875rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: filter 0.15s ease, border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.fs-btn--compact {
+  min-height: 1.9375rem;
+  padding: 0.25rem 0.625rem;
+  font-size: 0.75rem;
+}
+
+.fs-btn--primary {
+  color: #1a1206;
+  background: linear-gradient(135deg, var(--mc-amber), var(--mc-amber-deep));
+  border: 0;
+}
+
+.fs-btn--primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.fs-btn--secondary {
+  color: var(--mc-text);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+}
+
+.fs-btn--secondary:hover:not(:disabled) {
+  border-color: var(--mc-amber);
+  color: var(--mc-amber);
+}
+
+.fs-btn--danger {
+  color: var(--mc-muted);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+}
+
+.fs-btn--danger:hover:not(:disabled) {
+  color: #fecaca;
+  border-color: rgb(248 113 113 / 0.5);
+  background: rgb(248 113 113 / 0.12);
+}
+
+.fs-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.fs-count-badge {
+  padding: 0.125rem 0.5625rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #1a1206;
+  background: var(--mc-amber);
+  border-radius: 999px;
+}
+
+.fs-pill {
+  padding: 0.125rem 0.5625rem;
+  font-size: 0.75rem;
+  color: var(--mc-muted);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 999px;
+}
+
+.fs-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  padding: 0.25rem 0.6875rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 999px;
+}
+
+.fs-status-pill--friend {
+  color: #bbf7d0;
+  background: rgb(74 222 128 / 0.14);
+  border: 1px solid rgb(74 222 128 / 0.35);
+}
+
+.fs-status-pill--pending {
+  color: #fde68a;
+  background: color-mix(in srgb, var(--mc-amber) 14%, var(--mc-surface));
+  border: 1px solid color-mix(in srgb, var(--mc-amber) 35%, var(--mc-border));
+}
+
+/* --- Siatka znajomych ----------------------------------------------------- */
+.fs-friends-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17.5rem, 1fr));
+  gap: 0.875rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fs-friend-item {
+  display: flex;
+}
+
+.fs-friend-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 16px;
+  overflow: hidden;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.fs-friend-card:hover {
+  border-color: color-mix(in srgb, var(--mc-amber) 55%, var(--mc-border));
+  transform: translateY(-2px);
+}
+
+.fs-friend-card__main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 0.875rem;
+  width: 100%;
+  padding: 1.0625rem 1.125rem;
+  font: inherit;
+  text-align: left;
+  color: var(--mc-text);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.fs-friend-card__top {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.fs-friend-card__name {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  color: var(--mc-text);
+}
+
+.fs-friend-card__bio {
+  margin: 0.125rem 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--mc-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.fs-friend-card__bio--empty {
+  font-style: italic;
+  opacity: 0.75;
+}
+
+.fs-friend-card__stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.fs-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding: 0.5rem 0.6875rem;
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 10px;
+}
+
+.fs-stat__label {
+  font-size: 0.725rem;
+  color: var(--mc-muted);
+}
+
+.fs-stat__value {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--mc-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.fs-friend-card__cta {
+  margin-top: auto;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--mc-amber);
+}
+
+.fs-friend-card__footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.5625rem 1rem;
+  border-top: 1px solid var(--mc-border);
+  background: var(--mc-surface-2);
+}
+
+/* --- Widok ocen znajomego ------------------------------------------------- */
+.fs-friend-hero {
+  flex-direction: row;
+  align-items: center;
+  gap: 1rem;
+}
+
+.fs-friend-hero__info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.fs-friend-hero__name {
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 700;
+  color: var(--mc-text);
+}
+
+.fs-friend-hero__bio {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--mc-muted);
+}
+
+.fs-friend-hero__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.125rem;
+  font-size: 0.875rem;
+  color: var(--mc-muted);
+}
+
+.fs-friend-hero__meta strong {
+  color: var(--mc-amber);
+}
+
+.fs-ratings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fs-rating-card__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.fs-rating-card__info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.fs-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.fs-cat {
+  padding: 0.125rem 0.5625rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border-radius: 999px;
+  color: #1a1206;
+  background: var(--mc-amber);
+}
+
+.fs-cat--beer {
+  background: #facc15;
+}
+
+.fs-cat--whisky {
+  background: #f59e0b;
+}
+
+.fs-cat--wine {
+  color: #fff1f2;
+  background: #be123c;
+}
+
+.fs-cat--other {
+  color: var(--mc-text);
+  background: #475569;
+}
+
+.fs-drink-link {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.375rem;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  color: var(--mc-text);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.fs-drink-link:hover .fs-drink-link__name {
+  color: var(--mc-amber);
+}
+
+.fs-drink-link__brand {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--mc-muted);
+}
+
+.fs-drink-link__name {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  transition: color 0.15s ease;
+}
+
+.fs-drink-static {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  color: var(--mc-text);
+}
+
+.fs-rating-card__score {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+
+.fs-rating-card__num {
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--mc-amber);
+}
+
+.fs-rating-card__sub {
+  font-size: 0.75rem;
+  color: var(--mc-muted);
+}
+
+.fs-rating-card__meta {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--mc-muted);
+}
+
+.fs-rating-card__meta strong {
+  color: var(--mc-text);
+}
+
+.fs-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fs-notes__tag {
+  padding: 0.1875rem 0.625rem;
+  font-size: 0.8125rem;
+  color: var(--mc-text);
+  background: color-mix(in srgb, var(--mc-amber) 14%, var(--mc-surface-2));
+  border: 1px solid color-mix(in srgb, var(--mc-amber) 35%, var(--mc-border));
+  border-radius: 999px;
+}
+
+.fs-rating-card__comment {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: var(--mc-text);
+  white-space: pre-wrap;
+}
+
+/* --- Dostępność ----------------------------------------------------------- */
+.fs-search__input:focus-visible,
+.fs-search__clear:focus-visible,
+.fs-btn:focus-visible,
+.fs-friend-card__main:focus-visible,
+.fs-drink-link:focus-visible {
+  outline: 2px solid var(--mc-amber);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-search__input,
+  .fs-btn,
+  .fs-friend-card,
+  .fs-drink-link__name {
+    transition: none;
+  }
+
+  .fs-friend-card:hover {
+    transform: none;
+  }
+}

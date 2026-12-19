@@ -5,6 +5,8 @@ import {
   SIMPLE_WEIGHTS,
   calculateRating,
   formatRowForExcel,
+  getProCategoryConfig,
+  resolveProCategory,
   type Drink,
   type ProScoreResult,
   type RatingInput,
@@ -26,13 +28,13 @@ export interface RatingFormValue {
   /** `null`, gdy wymagane pola nie są jeszcze uzupełnione. */
   rating: RatingInput | null;
   score: RatingScore | null;
-  /** Nuty smakowe (tylko w trybie Pro, w trybie prostym zawsze `[]`). */
+  /** Nuty smakowe (w trybie Pro, w trybie prostym zawsze `[]`). */
   notes: string[];
   comment: string;
 }
 
 export interface RatingFormProps {
-  /** Dane trunku – potrzebne do ceny (jakość/cena) i do wiersza Excela. */
+  /** Dane trunku – potrzebne do kategorii Trybu Pro, ceny (jakość/cena) i wiersza Excela. */
   drink: Drink;
   initialMode?: FormMode;
   onChange?: (value: RatingFormValue) => void;
@@ -45,15 +47,6 @@ export interface RatingFormProps {
 }
 
 type SimpleState = Record<SimpleField, string>;
-
-interface ProState {
-  nose: string;
-  taste: string;
-  finish: string;
-  balance: string;
-  bottleDesign: string;
-  whiskybaseScore: string;
-}
 
 /* -------------------------------------------------------------------------- */
 /* Helpery                                                                    */
@@ -193,6 +186,62 @@ const ScoreField = ({
 };
 
 /* -------------------------------------------------------------------------- */
+/* Lekkie tagi nut smakowych (Piwo, Wino, inne kategorie)                     */
+/* -------------------------------------------------------------------------- */
+
+interface QuickFlavorTagsProps {
+  tags: readonly string[];
+  value: string[];
+  onChange: (next: string[]) => void;
+}
+
+const QuickFlavorTags = ({ tags, value, onChange }: QuickFlavorTagsProps) => {
+  const selectedSet = useMemo(() => new Set(value), [value]);
+
+  const toggle = (tag: string) => {
+    if (selectedSet.has(tag)) {
+      onChange(value.filter((item) => item !== tag));
+    } else {
+      onChange([...value, tag]);
+    }
+  };
+
+  return (
+    <div className="rf-notes">
+      <p className="rf-card__lead">
+        Opcjonalnie zaznacz nuty, które wyczuwasz w zapachu i smaku.
+      </p>
+      <ul className="rf-notes__list" role="group" aria-label="Nuty smakowe">
+        {tags.map((tag) => {
+          const isSelected = selectedSet.has(tag);
+          return (
+            <li key={tag}>
+              <button
+                type="button"
+                className={`rf-note-chip${isSelected ? ' is-selected' : ''}`}
+                aria-pressed={isSelected}
+                onClick={() => toggle(tag)}
+              >
+                {tag}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {value.length > 0 && (
+        <button
+          type="button"
+          className="rf-notes__clear"
+          onClick={() => onChange([])}
+        >
+          Wyczyść wybrane nuty ({value.length})
+        </button>
+      )}
+    </div>
+  );
+};
+
+/* -------------------------------------------------------------------------- */
 /* Podgląd wyniku                                                             */
 /* -------------------------------------------------------------------------- */
 
@@ -248,7 +297,15 @@ const SimplePreview = ({ score, hasPrice }: { score: SimpleScoreResult; hasPrice
   );
 };
 
-const ProPreview = ({ score, hasPrice }: { score: ProScoreResult; hasPrice: boolean }) => (
+const ProPreview = ({
+  score,
+  hasPrice,
+  showWhiskybase,
+}: {
+  score: ProScoreResult;
+  hasPrice: boolean;
+  showWhiskybase: boolean;
+}) => (
   <>
     <div className="rf-preview__main">
       <p className="rf-score">
@@ -267,12 +324,14 @@ const ProPreview = ({ score, hasPrice }: { score: ProScoreResult; hasPrice: bool
           {score.bottleDesign !== null ? `${fmt(score.bottleDesign, 1)} / 10` : '–'}
         </span>
       </div>
-      <div className="rf-stat">
-        <span className="rf-stat__label">Whiskybase</span>
-        <span className="rf-stat__value">
-          {score.whiskybaseScore !== null ? fmt(score.whiskybaseScore, 1) : '–'}
-        </span>
-      </div>
+      {showWhiskybase && (
+        <div className="rf-stat">
+          <span className="rf-stat__label">Whiskybase</span>
+          <span className="rf-stat__value">
+            {score.whiskybaseScore !== null ? fmt(score.whiskybaseScore, 1) : '–'}
+          </span>
+        </div>
+      )}
       <ValueForMoney value={score.valueForMoney} hasPrice={hasPrice} />
     </div>
   </>
@@ -284,14 +343,6 @@ const ProPreview = ({ score, hasPrice }: { score: ProScoreResult; hasPrice: bool
 
 const EMPTY_NOTES: string[] = [];
 const EMPTY_SIMPLE: SimpleState = { taste: '', power: '', smell: '', design: '' };
-const EMPTY_PRO: ProState = {
-  nose: '',
-  taste: '',
-  finish: '',
-  balance: '',
-  bottleDesign: '',
-  whiskybaseScore: '',
-};
 
 const RatingForm = ({
   drink,
@@ -305,11 +356,16 @@ const RatingForm = ({
 }: RatingFormProps) => {
   const commentId = useId();
 
+  const proCategory = resolveProCategory(drink.category, drink.type);
+  const proConfig = getProCategoryConfig(proCategory);
+
   const [mode, setMode] = useState<FormMode>(initialMode);
   const [variant, setVariant] = useState<SimpleVariant>('detailed');
   const [simple, setSimple] = useState<SimpleState>(EMPTY_SIMPLE);
   const [overall, setOverall] = useState('');
-  const [pro, setPro] = useState<ProState>(EMPTY_PRO);
+  const [proScores, setProScores] = useState<Record<string, string>>({});
+  const [bottleDesign, setBottleDesign] = useState('');
+  const [whiskybaseScore, setWhiskybaseScore] = useState('');
   const [notes, setNotes] = useState<string[]>([]);
   const [comment, setComment] = useState('');
   const [copyStatus, setCopyStatus] = useState<CopyStatus>('idle');
@@ -317,8 +373,9 @@ const RatingForm = ({
 
   const updateSimple = (field: SimpleField) => (v: string) =>
     setSimple((prev) => ({ ...prev, [field]: v }));
-  const updatePro = (field: keyof ProState) => (v: string) =>
-    setPro((prev) => ({ ...prev, [field]: v }));
+
+  const updateProScore = (criterionKey: string) => (v: string) =>
+    setProScores((prev) => ({ ...prev, [criterionKey]: v }));
 
   /* --- Wejście do przeliczeń -------------------------------------------- */
   const rating = useMemo<RatingInput | null>(() => {
@@ -340,23 +397,34 @@ const RatingForm = ({
       };
     }
 
-    const nose = parseScore(pro.nose, 0, 25);
-    const taste = parseScore(pro.taste, 0, 25);
-    const finish = parseScore(pro.finish, 0, 25);
-    const balance = parseScore(pro.balance, 0, 25);
-    if (nose === null || taste === null || finish === null || balance === null) return null;
+    const parsedCriteria: Record<string, number> = {};
+    for (const criterion of proConfig.criteria) {
+      const parsed = parseScore(proScores[criterion.key] ?? '', 0, criterion.max);
+      if (parsed === null) return null;
+      parsedCriteria[criterion.key] = parsed;
+    }
+
     return {
       mode: 'pro',
       values: {
-        nose,
-        taste,
-        finish,
-        balance,
-        bottleDesign: parseScore(pro.bottleDesign, 0, 10),
-        whiskybaseScore: parseScore(pro.whiskybaseScore, 0, 100),
+        category: proConfig.key,
+        scores: parsedCriteria,
+        bottleDesign: parseScore(bottleDesign, 0, 10),
+        whiskybaseScore: proConfig.hasWhiskybase
+          ? parseScore(whiskybaseScore, 0, 100)
+          : null,
       },
     };
-  }, [mode, variant, simple, overall, pro]);
+  }, [
+    mode,
+    variant,
+    simple,
+    overall,
+    proConfig,
+    proScores,
+    bottleDesign,
+    whiskybaseScore,
+  ]);
 
   const score = useMemo<RatingScore | null>(
     () => (rating ? calculateRating(rating, drink.price) : null),
@@ -396,7 +464,7 @@ const RatingForm = ({
   /* --- Render ------------------------------------------------------------- */
   const missingHint =
     mode === 'pro'
-      ? 'Uzupełnij nos, smak, finisz i balans, aby zobaczyć wynik.'
+      ? `Uzupełnij wszystkie kryteria (${proConfig.criteria.map((c) => c.label.toLowerCase()).join(', ')}), aby zobaczyć wynik.`
       : variant === 'overall'
         ? 'Podaj ocenę ogólną, aby zobaczyć wynik.'
         : 'Podaj ocenę smaku, aby zobaczyć wynik.';
@@ -418,7 +486,7 @@ const RatingForm = ({
           aria-pressed={mode === 'pro'}
           onClick={() => setMode('pro')}
         >
-          Tryb Pro (Whisky)
+          Tryb Pro ({proConfig.label})
         </button>
       </div>
 
@@ -428,7 +496,11 @@ const RatingForm = ({
           {score === null ? (
             <p className="rf-preview__placeholder">{missingHint}</p>
           ) : score.mode === 'pro' ? (
-            <ProPreview score={score} hasPrice={hasPrice} />
+            <ProPreview
+              score={score}
+              hasPrice={hasPrice}
+              showWhiskybase={proConfig.hasWhiskybase}
+            />
           ) : (
             <SimplePreview score={score} hasPrice={hasPrice} />
           )}
@@ -495,38 +567,58 @@ const RatingForm = ({
           ) : (
             <>
               <section className="rf-card">
-                <h3 className="rf-card__title">Ocena whisky 0–100</h3>
-                <p className="rf-card__lead">Każda kategoria: 0–25 punktów.</p>
-                <ScoreField label="Nos" value={pro.nose} min={0} max={25} step={0.5} required onChange={updatePro('nose')} />
-                <ScoreField label="Smak" value={pro.taste} min={0} max={25} step={0.5} required onChange={updatePro('taste')} />
-                <ScoreField label="Finisz" value={pro.finish} min={0} max={25} step={0.5} required onChange={updatePro('finish')} />
-                <ScoreField label="Balans" value={pro.balance} min={0} max={25} step={0.5} required onChange={updatePro('balance')} />
+                <h3 className="rf-card__title">{proConfig.title}</h3>
+                <p className="rf-card__lead">{proConfig.lead}</p>
+                {proConfig.criteria.map((criterion) => (
+                  <ScoreField
+                    key={criterion.key}
+                    label={criterion.label}
+                    hint={criterion.hint}
+                    badge={`0–${criterion.max} pkt`}
+                    value={proScores[criterion.key] ?? ''}
+                    min={0}
+                    max={criterion.max}
+                    step={criterion.step}
+                    required
+                    onChange={updateProScore(criterion.key)}
+                  />
+                ))}
               </section>
 
               <section className="rf-card">
                 <h3 className="rf-card__title">Dodatkowe</h3>
                 <ScoreField
-                  label="Design butelki"
+                  label={proConfig.bottleDesignLabel}
                   hint="Oceniany osobno – nie wchodzi do sumy."
-                  value={pro.bottleDesign}
+                  value={bottleDesign}
                   min={0}
                   max={10}
                   step={0.5}
-                  onChange={updatePro('bottleDesign')}
+                  onChange={setBottleDesign}
                 />
-                <ScoreField
-                  label="Ocena Whiskybase"
-                  value={pro.whiskybaseScore}
-                  min={0}
-                  max={100}
-                  step={0.1}
-                  onChange={updatePro('whiskybaseScore')}
-                />
+                {proConfig.hasWhiskybase && (
+                  <ScoreField
+                    label="Ocena Whiskybase"
+                    value={whiskybaseScore}
+                    min={0}
+                    max={100}
+                    step={0.1}
+                    onChange={setWhiskybaseScore}
+                  />
+                )}
               </section>
 
               <section className="rf-card">
                 <h3 className="rf-card__title">Nuty smakowe</h3>
-                <FlavorWheelSelector value={notes} onChange={setNotes} />
+                {proConfig.hasFlavorWheel ? (
+                  <FlavorWheelSelector value={notes} onChange={setNotes} />
+                ) : (
+                  <QuickFlavorTags
+                    tags={proConfig.flavorTags}
+                    value={notes}
+                    onChange={setNotes}
+                  />
+                )}
               </section>
             </>
           )}

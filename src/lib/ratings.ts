@@ -1,6 +1,9 @@
 import {
   calculateValueForMoney,
   formatRowForExcel,
+  getProCategoryConfig,
+  resolveProCategory,
+  type ProCategoryKey,
   type RatingInput,
 } from '../utils/scoring';
 import { toScoringDrink, type DrinkRecord } from './drinks';
@@ -184,18 +187,34 @@ export const formatSavedRatingForExcel = (rating: RatingRecord): string | null =
 
   let input: RatingInput;
   if (rating.mode === 'pro') {
-    const nose = toOptionalNumber(rating.details.nose);
-    const taste = toOptionalNumber(rating.details.taste);
-    const finish = toOptionalNumber(rating.details.finish);
-    const balance = toOptionalNumber(rating.details.balance);
-    if (nose !== null && taste !== null && finish !== null && balance !== null) {
+    const rawProCategory = rating.details.pro_category;
+    const proCategory: ProCategoryKey =
+      rawProCategory === 'whisky' ||
+      rawProCategory === 'beer' ||
+      rawProCategory === 'wine' ||
+      rawProCategory === 'generic'
+        ? rawProCategory
+        : resolveProCategory(rating.drink.category, rating.drink.style);
+
+    const config = getProCategoryConfig(proCategory);
+    const parsedScores: Record<string, number> = {};
+    let allPresent = true;
+
+    for (const criterion of config.criteria) {
+      const value = toOptionalNumber(rating.details[criterion.key]);
+      if (value === null) {
+        allPresent = false;
+        break;
+      }
+      parsedScores[criterion.key] = value;
+    }
+
+    if (allPresent) {
       input = {
         mode: 'pro',
         values: {
-          nose,
-          taste,
-          finish,
-          balance,
+          category: proCategory,
+          scores: parsedScores,
           bottleDesign: toOptionalNumber(rating.details.bottle_design),
           whiskybaseScore: toOptionalNumber(rating.details.whiskybase_score),
         },

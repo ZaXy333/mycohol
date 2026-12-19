@@ -85,6 +85,7 @@ const normalizeDrinkRow = (row: RawDrinkRow): DrinkRecord => ({
 });
 
 export const toScoringDrink = (drink: DrinkRecord): Drink => ({
+  category: drink.category,
   type: drink.style?.trim() || getCategoryLabel(drink.category),
   serving: drink.serving,
   country: drink.country,
@@ -144,16 +145,7 @@ const buildRatingDetails = (value: RatingFormValue): Record<string, unknown> => 
 
   if (rating.mode === 'pro' && score.mode === 'pro') {
     return {
-      nose: rating.values.nose,
-      taste: rating.values.taste,
-      finish: rating.values.finish,
-      balance: rating.values.balance,
-      bottle_design: score.bottleDesign,
-      whiskybase_score: score.whiskybaseScore,
-      total: score.total,
-      points10: score.points10,
-      interpretation: score.interpretation.key,
-      value_for_money: score.valueForMoney,
+      ...score.details,
       notes,
     };
   }

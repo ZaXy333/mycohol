@@ -1,28 +1,40 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { LogOut, Wine } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, LogOut, Wine, X } from 'lucide-react';
+import AddDrinkModal from './components/AddDrinkModal';
 import AuthScreen from './components/AuthScreen';
-import RatingForm from './components/RatingForm';
+import DrinksList from './components/DrinksList';
+import RatingForm, { type RatingFormValue } from './components/RatingForm';
+import {
+  createRating,
+  fetchDrinks,
+  getCategoryLabel,
+  toScoringDrink,
+  type DrinkRecord,
+} from './lib/drinks';
 import { supabase } from './lib/supabase';
-import type { Drink } from './utils/scoring';
 import './App.css';
 
-/** Tymczasowy mock trunku do testowania formularza ocen przed podpięciem bazy. */
-const MOCK_DRINK: Drink = {
-  number: 1,
-  type: 'Whisky',
-  serving: 'Butelka',
-  country: 'Szkocja',
-  brand: 'Lagavulin',
-  name: '16 YO Single Malt',
-  price: 299,
-  abv: 43,
-};
+const formatDrinkLabel = (drink: DrinkRecord): string =>
+  drink.brand ? `${drink.brand} ${drink.name}` : drink.name;
 
 function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
+
+  const [drinks, setDrinks] = useState<DrinkRecord[]>([]);
+  const [drinksLoading, setDrinksLoading] = useState(true);
+  const [drinksError, setDrinksError] = useState<string | null>(null);
+  const [drinksReloadKey, setDrinksReloadKey] = useState(0);
+
+  const [selectedDrink, setSelectedDrink] = useState<DrinkRecord | null>(null);
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [savingRating, setSavingRating] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const userId = session?.user.id ?? null;
 
   useEffect(() => {
     let active = true;
@@ -38,6 +50,15 @@ function App() {
     } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
       setAuthLoading(false);
+      if (!nextSession) {
+        setDrinks([]);
+        setDrinksLoading(true);
+        setDrinksError(null);
+        setSelectedDrink(null);
+        setAddModalOpen(false);
+        setNotice(null);
+        setSaveError(null);
+      }
     });
 
     return () => {
@@ -46,12 +67,85 @@ function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+
+    fetchDrinks()
+      .then((items) => {
+        if (!active) return;
+        setDrinks(items);
+        setDrinksError(null);
+        setDrinksLoading(false);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setDrinksError(
+          err instanceof Error
+            ? err.message
+            : 'Nie udało się pobrać listy trunków.',
+        );
+        setDrinksLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [userId, drinksReloadKey]);
+
+  const handleRetryDrinks = useCallback(() => {
+    setDrinksLoading(true);
+    setDrinksError(null);
+    setDrinksReloadKey((prev) => prev + 1);
+  }, []);
+
   const handleSignOut = async () => {
     setSigningOut(true);
     try {
       await supabase.auth.signOut();
     } finally {
       setSigningOut(false);
+    }
+  };
+
+  const handleSelectDrink = (drink: DrinkRecord) => {
+    setSelectedDrink(drink);
+    setSaveError(null);
+    setNotice(null);
+  };
+
+  const handleBackToList = () => {
+    setSelectedDrink(null);
+    setSaveError(null);
+  };
+
+  const handleDrinkCreated = (created: DrinkRecord) => {
+    setDrinks((prev) => [created, ...prev]);
+    setAddModalOpen(false);
+    setNotice(`Dodano trunek „${formatDrinkLabel(created)}” do katalogu.`);
+  };
+
+  const handleSaveRating = async (value: RatingFormValue) => {
+    if (!session || !selectedDrink || !value.score) return;
+    setSavingRating(true);
+    setSaveError(null);
+    try {
+      await createRating(selectedDrink.id, value, session.user);
+      const formattedScore = value.score.normalizedScore.toLocaleString('pl-PL', {
+        maximumFractionDigits: 1,
+      });
+      setNotice(
+        `Zapisano ocenę dla „${formatDrinkLabel(selectedDrink)}” (${formattedScore} / 100).`,
+      );
+      setSelectedDrink(null);
+    } catch (err) {
+      setSaveError(
+        err instanceof Error
+          ? err.message
+          : 'Nie udało się zapisać oceny. Spróbuj ponownie.',
+      );
+    } finally {
+      setSavingRating(false);
     }
   };
 
@@ -71,10 +165,15 @@ function App() {
     <div className="app-shell">
       <header className="app-header">
         <div className="app-header__inner">
-          <p className="app-brand">
+          <button
+            type="button"
+            className="app-brand"
+            onClick={handleBackToList}
+          >
             <Wine size={20} aria-hidden="true" />
             <span>Mycohol</span>
-          </p>
+          </button>
+
           <div className="app-user">
             <span className="app-user__email" title={session.user.email ?? ''}>
               {session.user.email}
@@ -93,31 +192,108 @@ function App() {
       </header>
 
       <main className="app-main">
-        <section className="drink-banner" aria-label="Oceniany trunek">
-          <div className="drink-banner__top">
-            <p className="drink-banner__eyebrow">
-              {MOCK_DRINK.type} · {MOCK_DRINK.country}
-            </p>
-            <span className="drink-banner__badge">Mock testowy</span>
+        {notice && (
+          <div className="app-notice" role="status" aria-live="polite">
+            <CheckCircle2 size={18} className="app-notice__icon" aria-hidden="true" />
+            <p className="app-notice__text">{notice}</p>
+            <button
+              type="button"
+              className="app-notice__close"
+              onClick={() => setNotice(null)}
+              aria-label="Zamknij komunikat"
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
           </div>
-          <h1 className="drink-banner__title">
-            {MOCK_DRINK.brand} {MOCK_DRINK.name}
-          </h1>
-          <ul className="drink-banner__meta">
-            <li>
-              Podanie: <strong>{MOCK_DRINK.serving}</strong>
-            </li>
-            <li>
-              ABV: <strong>{MOCK_DRINK.abv}%</strong>
-            </li>
-            <li>
-              Cena: <strong>{MOCK_DRINK.price} zł</strong>
-            </li>
-          </ul>
-        </section>
+        )}
 
-        <RatingForm drink={MOCK_DRINK} />
+        {selectedDrink ? (
+          <>
+            <div className="app-nav-row">
+              <button
+                type="button"
+                className="app-back-btn"
+                onClick={handleBackToList}
+                disabled={savingRating}
+              >
+                <ArrowLeft size={16} aria-hidden="true" />
+                <span>Wróć do listy trunków</span>
+              </button>
+            </div>
+
+            <section className="drink-banner" aria-label="Oceniany trunek">
+              <div className="drink-banner__top">
+                <p className="drink-banner__eyebrow">
+                  {getCategoryLabel(selectedDrink.category)}
+                  {selectedDrink.style ? ` · ${selectedDrink.style}` : ''}
+                  {selectedDrink.country ? ` · ${selectedDrink.country}` : ''}
+                </p>
+              </div>
+              <h1 className="drink-banner__title">
+                {formatDrinkLabel(selectedDrink)}
+              </h1>
+              {(selectedDrink.serving ||
+                selectedDrink.abv !== null ||
+                selectedDrink.price !== null) && (
+                <ul className="drink-banner__meta">
+                  {selectedDrink.serving && (
+                    <li>
+                      Podanie: <strong>{selectedDrink.serving}</strong>
+                    </li>
+                  )}
+                  {selectedDrink.abv !== null && (
+                    <li>
+                      ABV:{' '}
+                      <strong>
+                        {selectedDrink.abv.toLocaleString('pl-PL', {
+                          maximumFractionDigits: 2,
+                        })}
+                        %
+                      </strong>
+                    </li>
+                  )}
+                  {selectedDrink.price !== null && (
+                    <li>
+                      Cena:{' '}
+                      <strong>
+                        {selectedDrink.price.toLocaleString('pl-PL', {
+                          maximumFractionDigits: 2,
+                        })}{' '}
+                        zł
+                      </strong>
+                    </li>
+                  )}
+                </ul>
+              )}
+            </section>
+
+            <RatingForm
+              key={selectedDrink.id}
+              drink={toScoringDrink(selectedDrink)}
+              onSubmit={handleSaveRating}
+              submitting={savingRating}
+              submitError={saveError}
+            />
+          </>
+        ) : (
+          <DrinksList
+            drinks={drinks}
+            loading={drinksLoading}
+            error={drinksError}
+            onSelectDrink={handleSelectDrink}
+            onAddClick={() => setAddModalOpen(true)}
+            onRetry={handleRetryDrinks}
+          />
+        )}
       </main>
+
+      {addModalOpen && (
+        <AddDrinkModal
+          user={session.user}
+          onClose={() => setAddModalOpen(false)}
+          onCreated={handleDrinkCreated}
+        />
+      )}
     </div>
   );
 }

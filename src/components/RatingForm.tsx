@@ -36,6 +36,11 @@ export interface RatingFormProps {
   drink: Drink;
   initialMode?: FormMode;
   onChange?: (value: RatingFormValue) => void;
+  /** Wywoływane po kliknięciu „Zapisz ocenę”. */
+  onSubmit?: (value: RatingFormValue) => void | Promise<void>;
+  submitting?: boolean;
+  submitError?: string | null;
+  submitLabel?: string;
   className?: string;
 }
 
@@ -288,7 +293,16 @@ const EMPTY_PRO: ProState = {
   whiskybaseScore: '',
 };
 
-const RatingForm = ({ drink, initialMode = 'simple', onChange, className }: RatingFormProps) => {
+const RatingForm = ({
+  drink,
+  initialMode = 'simple',
+  onChange,
+  onSubmit,
+  submitting = false,
+  submitError = null,
+  submitLabel = 'Zapisz ocenę',
+  className,
+}: RatingFormProps) => {
   const commentId = useId();
 
   const [mode, setMode] = useState<FormMode>(initialMode);
@@ -372,6 +386,12 @@ const RatingForm = ({ drink, initialMode = 'simple', onChange, className }: Rati
     window.clearTimeout(copyTimer.current);
     copyTimer.current = window.setTimeout(() => setCopyStatus('idle'), 2500);
   }, [rating, drink]);
+
+  /* --- Zapis oceny -------------------------------------------------------- */
+  const handleSubmit = useCallback(() => {
+    if (!onSubmit || !rating || !score || submitting) return;
+    void onSubmit({ rating, score, notes: activeNotes, comment });
+  }, [onSubmit, rating, score, submitting, activeNotes, comment]);
 
   /* --- Render ------------------------------------------------------------- */
   const missingHint =
@@ -528,21 +548,41 @@ const RatingForm = ({ drink, initialMode = 'simple', onChange, className }: Rati
           </section>
 
           <div className="rf-actions">
-            <button
-              type="button"
-              className="rf-btn rf-btn--primary"
-              onClick={handleCopy}
-              disabled={rating === null}
-            >
-              Kopiuj wiersz do Excela
-            </button>
-            <p
-              className={`rf-actions__status${copyStatus === 'error' ? ' is-error' : ''}`}
-              role="status"
-            >
-              {copyStatus === 'copied' && 'Skopiowano – wklej w Excelu (Ctrl+V).'}
-              {copyStatus === 'error' && 'Nie udało się skopiować. Sprawdź uprawnienia schowka.'}
-            </p>
+            {submitError && (
+              <p className="rf-actions__error" role="alert">
+                {submitError}
+              </p>
+            )}
+            <div className="rf-actions__buttons">
+              {onSubmit && (
+                <button
+                  type="button"
+                  className="rf-btn rf-btn--primary"
+                  onClick={handleSubmit}
+                  disabled={rating === null || submitting}
+                >
+                  {submitting ? 'Zapisywanie…' : submitLabel}
+                </button>
+              )}
+              <button
+                type="button"
+                className={`rf-btn ${onSubmit ? 'rf-btn--secondary' : 'rf-btn--primary'}`}
+                onClick={handleCopy}
+                disabled={rating === null || submitting}
+              >
+                Kopiuj wiersz do Excela
+              </button>
+            </div>
+            {copyStatus !== 'idle' && (
+              <p
+                className={`rf-actions__status${copyStatus === 'error' ? ' is-error' : ''}`}
+                role="status"
+              >
+                {copyStatus === 'copied' && 'Skopiowano – wklej w Excelu (Ctrl+V).'}
+                {copyStatus === 'error' &&
+                  'Nie udało się skopiować. Sprawdź uprawnienia schowka.'}
+              </p>
+            )}
           </div>
         </div>
       </div>

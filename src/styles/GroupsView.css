@@ -845,6 +845,140 @@
   resize: vertical;
 }
 
+/* --- Multi-drink picker i kolejność w modalu sesji ------------------------ */
+.gv-drink-picker-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+
+.gv-drink-picker-row .gv-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.gv-selected-drinks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+  padding: 0.75rem;
+  background: color-mix(in srgb, var(--mc-surface-2) 70%, var(--mc-surface));
+  border: 1px solid var(--mc-border);
+  border-radius: 12px;
+}
+
+.gv-selected-drinks__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.gv-selected-drinks__label {
+  font-size: 0.78125rem;
+  font-weight: 600;
+  color: var(--mc-muted);
+}
+
+.gv-selected-drinks__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gv-selected-drink-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem;
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 9px;
+}
+
+.gv-selected-drink-row__pos {
+  flex: none;
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-amber);
+  min-width: 1.5rem;
+}
+
+.gv-selected-drink-row__name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.875rem;
+  color: var(--mc-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gv-selected-drink-row__controls {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.gv-order-btn {
+  display: grid;
+  place-items: center;
+  width: 1.625rem;
+  height: 1.625rem;
+  padding: 0;
+  color: var(--mc-muted);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.gv-order-btn:hover:not(:disabled) {
+  color: var(--mc-amber);
+  border-color: var(--mc-amber);
+}
+
+.gv-order-btn--danger:hover:not(:disabled) {
+  color: #fecaca;
+  border-color: rgb(248 113 113 / 0.5);
+  background: rgb(248 113 113 / 0.14);
+}
+
+.gv-order-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.gv-session__drinks-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gv-session__drink-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  padding: 0.1875rem 0.5625rem;
+  font-size: 0.78125rem;
+  color: var(--mc-text);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 999px;
+}
+
+.gv-session__drink-num {
+  font-weight: 700;
+  color: var(--mc-amber);
+}
+
 .gv-error {
   margin: 0;
   padding: 0.6875rem 0.875rem;

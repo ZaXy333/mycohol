@@ -14,6 +14,25 @@
 
 export type Tier = 1 | 2 | 3 | 4 | 5 | 6;
 
+export interface TierInfo {
+  tier: Tier;
+  label: string;
+  range: string;
+}
+
+export const TIER_INFO: Readonly<Record<Tier, TierInfo>> = {
+  6: { tier: 6, label: 'Legendarny', range: '9,5–10,0' },
+  5: { tier: 5, label: 'Wybitny', range: '8,0–9,49' },
+  4: { tier: 4, label: 'Bardzo dobry', range: '7,0–7,99' },
+  3: { tier: 3, label: 'Poprawny', range: '5,0–6,99' },
+  2: { tier: 2, label: 'Słaby', range: '3,0–4,99' },
+  1: { tier: 1, label: 'Niepijalny', range: '< 3,0' },
+};
+
+export const getTierLabel = (tier: Tier): string => TIER_INFO[tier].label;
+
+export const getTierInfo = (tier: Tier): TierInfo => TIER_INFO[tier];
+
 export type SimpleField = 'taste' | 'power' | 'smell' | 'design';
 
 /** Wagi z arkusza Excel `Full`. Suma = 1. */

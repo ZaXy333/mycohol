@@ -254,12 +254,63 @@ const buildRatingDetails = (value: RatingFormValue): Record<string, unknown> => 
   return extraDetails;
 };
 
+export interface ExistingUserRating {
+  id: string;
+  user_id: string;
+  drink_id: string;
+  session_id: string | null;
+  mode: 'simple' | 'pro';
+  normalized_score: number;
+  details: Record<string, unknown>;
+  comment: string | null;
+  tasting_date?: string | null;
+  created_at: string;
+}
+
+export interface SaveRatingResult {
+  id: string;
+  updated: boolean;
+}
+
+export const fetchUserRatingForDrink = async (
+  drinkId: string,
+  userId: string,
+): Promise<ExistingUserRating | null> => {
+  const { data, error } = await supabase
+    .from('ratings')
+    .select(
+      'id, user_id, drink_id, session_id, mode, normalized_score, details, comment, created_at',
+    )
+    .eq('user_id', userId)
+    .eq('drink_id', drinkId)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error || !data) return null;
+
+  return {
+    id: String(data.id),
+    user_id: String(data.user_id),
+    drink_id: String(data.drink_id),
+    session_id: data.session_id ? String(data.session_id) : null,
+    mode: data.mode === 'pro' ? 'pro' : 'simple',
+    normalized_score: Number(data.normalized_score) || 0,
+    details:
+      data.details && typeof data.details === 'object'
+        ? (data.details as Record<string, unknown>)
+        : {},
+    comment: typeof data.comment === 'string' ? data.comment : null,
+    created_at: String(data.created_at),
+  };
+};
+
 export const createRating = async (
   drinkId: string,
   value: RatingFormValue,
   user: User,
   sessionId?: string | null,
-): Promise<void> => {
+): Promise<SaveRatingResult> => {
   if (!value.rating || !value.score) {
     throw new Error('Uzupełnij wymagane pola oceny przed zapisaniem.');
   }
@@ -269,7 +320,57 @@ export const createRating = async (
   const dbMode: 'simple' | 'pro' = value.rating.mode === 'pro' ? 'pro' : 'simple';
   const details = buildRatingDetails(value);
 
-  const { error } = await supabase.from('ratings').insert({
+  // Max 1 ocena per (user_id, drink_id): aktualizujemy istniejącą zamiast duplikować
+  const { data: existing, error: lookupError } = await supabase
+    .from('ratings')
+    .select('id, session_id')
+    .eq('user_id', user.id)
+    .eq('drink_id', drinkId)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (lookupError) {
+    throw new Error(`Nie udało się sprawdzić istniejącej oceny: ${lookupError.message}`);
+  }
+
+  if (existing) {
+    const patch: Record<string, unknown> = {
+      mode: dbMode,
+      normalized_score: value.score.normalizedScore,
+      details,
+      comment: value.comment.trim() || null,
+    };
+
+    if (sessionId) {
+      patch.session_id = sessionId;
+    }
+
+    if (value.tastedAt && /^\d{4}-\d{2}-\d{2}$/.test(value.tastedAt)) {
+      const parsedDate = new Date(`${value.tastedAt}T12:00:00`);
+      if (!Number.isNaN(parsedDate.getTime())) {
+        patch.created_at = parsedDate.toISOString();
+      }
+    }
+
+    const { data: updatedRows, error: updateError } = await supabase
+      .from('ratings')
+      .update(patch)
+      .eq('id', existing.id)
+      .eq('user_id', user.id)
+      .select('id');
+
+    if (updateError) {
+      throw new Error(`Nie udało się zaktualizować oceny: ${updateError.message}`);
+    }
+    if (!updatedRows || updatedRows.length === 0) {
+      throw new Error('Nie udało się zaktualizować istniejącej oceny.');
+    }
+
+    return { id: String(existing.id), updated: true };
+  }
+
+  const insertPayload: Record<string, unknown> = {
     user_id: user.id,
     drink_id: drinkId,
     session_id: sessionId ?? null,
@@ -277,11 +378,26 @@ export const createRating = async (
     normalized_score: value.score.normalizedScore,
     details,
     comment: value.comment.trim() || null,
-  });
+  };
 
-  if (error) {
-    throw new Error(`Nie udało się zapisać oceny: ${error.message}`);
+  if (value.tastedAt && /^\d{4}-\d{2}-\d{2}$/.test(value.tastedAt)) {
+    const parsedDate = new Date(`${value.tastedAt}T12:00:00`);
+    if (!Number.isNaN(parsedDate.getTime())) {
+      insertPayload.created_at = parsedDate.toISOString();
+    }
   }
+
+  const { data: inserted, error } = await supabase
+    .from('ratings')
+    .insert(insertPayload)
+    .select('id')
+    .single();
+
+  if (error || !inserted) {
+    throw new Error(`Nie udało się zapisać oceny: ${error?.message ?? 'brak danych'}`);
+  }
+
+  return { id: String(inserted.id), updated: false };
 };
 
 export const updateRating = async (

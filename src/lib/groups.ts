@@ -30,9 +30,18 @@ export interface SessionRatingRecord {
   normalized_score: number;
   details: Record<string, unknown>;
   comment: string | null;
+  tasting_date?: string | null;
   created_at: string;
   username: string;
   avatar_url: string | null;
+}
+
+export interface SessionDrinkRecord {
+  id: string;
+  session_id: string;
+  drink_id: string;
+  position: number;
+  drink: DrinkRecord | null;
 }
 
 export interface TastingSessionRecord {
@@ -45,6 +54,7 @@ export interface TastingSessionRecord {
   created_by: string | null;
   created_at: string;
   drink: DrinkRecord | null;
+  drinks: SessionDrinkRecord[];
   author_username: string | null;
   ratings: SessionRatingRecord[];
 }
@@ -55,9 +65,15 @@ export interface GroupDetails {
   sessions: TastingSessionRecord[];
 }
 
+export interface SessionDetails {
+  group: GroupRecord;
+  members: GroupMemberRecord[];
+  session: TastingSessionRecord;
+}
+
 export interface NewSessionInput {
   groupId: string;
-  drinkId: string;
+  drinkIds: string[];
   title?: string;
   notes?: string;
   tastedAt?: string;
@@ -67,7 +83,7 @@ export interface UpdateSessionInput {
   title?: string;
   notes?: string;
   tastedAt?: string;
-  drinkId?: string;
+  drinkIds?: string[];
 }
 
 interface RawProfileJoin {
@@ -117,6 +133,14 @@ interface RawSessionRow {
   created_at: string;
   drink: RawDrinkJoin | RawDrinkJoin[] | null;
   author: RawProfileJoin | RawProfileJoin[] | null;
+}
+
+interface RawSessionDrinkRow {
+  id: string;
+  session_id: string;
+  drink_id: string;
+  position: number;
+  drink: RawDrinkJoin | RawDrinkJoin[] | null;
 }
 
 interface RawSessionRatingRow {
@@ -378,6 +402,131 @@ export const leaveGroup = async (groupId: string, userId: string): Promise<void>
   }
 };
 
+const SESSION_DRINK_SELECT = `
+  id,
+  session_id,
+  drink_id,
+  position,
+  drink:drinks (
+    id,
+    category,
+    style,
+    serving,
+    country,
+    brand,
+    name,
+    price,
+    abv,
+    image_url,
+    created_by,
+    created_at
+  )
+`;
+
+const normalizeSessionDrink = (row: RawSessionDrinkRow): SessionDrinkRecord => ({
+  id: row.id,
+  session_id: row.session_id,
+  drink_id: row.drink_id,
+  position: Number(row.position) || 0,
+  drink: normalizeDrink(unwrapSingle(row.drink)),
+});
+
+const buildFallbackSessionDrinks = (
+  sessionId: string,
+  drinkId: string | null,
+  drink: DrinkRecord | null,
+): SessionDrinkRecord[] => {
+  if (!drinkId || !drink) return [];
+  return [
+    {
+      id: `legacy-${sessionId}-${drinkId}`,
+      session_id: sessionId,
+      drink_id: drinkId,
+      position: 1,
+      drink,
+    },
+  ];
+};
+
+const fetchSessionDrinksMap = async (
+  sessionIds: string[],
+): Promise<Map<string, SessionDrinkRecord[]>> => {
+  const map = new Map<string, SessionDrinkRecord[]>();
+  if (sessionIds.length === 0) return map;
+
+  const { data, error } = await supabase
+    .from('session_drinks')
+    .select(SESSION_DRINK_SELECT)
+    .in('session_id', sessionIds)
+    .order('position', { ascending: true });
+
+  if (error) {
+    // Graceful fallback dla starszych baz bez tabeli session_drinks
+    return map;
+  }
+
+  for (const row of (data ?? []) as RawSessionDrinkRow[]) {
+    const item = normalizeSessionDrink(row);
+    const list = map.get(item.session_id);
+    if (list) list.push(item);
+    else map.set(item.session_id, [item]);
+  }
+
+  return map;
+};
+
+/** Zapisuje kolejność i listę trunków sesji w `session_drinks`. */
+export const saveSessionDrinks = async (
+  sessionId: string,
+  drinkIds: string[],
+): Promise<SessionDrinkRecord[]> => {
+  const uniqueIds: string[] = [];
+  const seen = new Set<string>();
+  for (const id of drinkIds) {
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      uniqueIds.push(id);
+    }
+  }
+
+  if (uniqueIds.length === 0) {
+    throw new Error('Sesja musi zawierać co najmniej jeden trunek.');
+  }
+
+  const { error: deleteErr } = await supabase
+    .from('session_drinks')
+    .delete()
+    .eq('session_id', sessionId);
+
+  if (deleteErr) {
+    throw new Error(`Nie udało się zaktualizować listy trunków sesji: ${deleteErr.message}`);
+  }
+
+  const rows = uniqueIds.map((drinkId, index) => ({
+    session_id: sessionId,
+    drink_id: drinkId,
+    position: index + 1,
+  }));
+
+  const { data, error: insertErr } = await supabase
+    .from('session_drinks')
+    .insert(rows)
+    .select(SESSION_DRINK_SELECT)
+    .order('position', { ascending: true });
+
+  if (insertErr) {
+    throw new Error(`Nie udało się zapisać trunków sesji: ${insertErr.message}`);
+  }
+
+  // Zaktualizuj główny drink_id w tasting_sessions (best-effort dla zgodności wstecznej)
+  await supabase
+    .from('tasting_sessions')
+    .update({ drink_id: uniqueIds[0] })
+    .eq('id', sessionId);
+
+  return ((data ?? []) as RawSessionDrinkRow[]).map(normalizeSessionDrink);
+};
+
 const SESSION_SELECT = `
   id,
   group_id,
@@ -448,6 +597,8 @@ export const fetchGroupDetails = async (groupId: string): Promise<GroupDetails> 
   const sessionIds = rawSessions.map((s) => s.id);
 
   const ratingsBySession = new Map<string, SessionRatingRecord[]>();
+  const drinksBySession = await fetchSessionDrinksMap(sessionIds);
+
   if (sessionIds.length > 0) {
     const { data: ratingData, error: ratingErr } = await supabase
       .from('ratings')
@@ -484,6 +635,13 @@ export const fetchGroupDetails = async (groupId: string): Promise<GroupDetails> 
 
   const sessions: TastingSessionRecord[] = rawSessions.map((row) => {
     const author = unwrapSingle(row.author);
+    const primaryDrink = normalizeDrink(unwrapSingle(row.drink));
+    const sessionDrinks = drinksBySession.get(row.id);
+    const resolvedDrinks =
+      sessionDrinks && sessionDrinks.length > 0
+        ? sessionDrinks
+        : buildFallbackSessionDrinks(row.id, row.drink_id, primaryDrink);
+
     return {
       id: row.id,
       group_id: row.group_id,
@@ -493,7 +651,8 @@ export const fetchGroupDetails = async (groupId: string): Promise<GroupDetails> 
       tasted_at: row.tasted_at,
       created_by: row.created_by,
       created_at: row.created_at,
-      drink: normalizeDrink(unwrapSingle(row.drink)),
+      drink: resolvedDrinks[0]?.drink ?? primaryDrink,
+      drinks: resolvedDrinks,
       author_username: author?.username ?? null,
       ratings: ratingsBySession.get(row.id) ?? [],
     };
@@ -509,13 +668,31 @@ export const fetchGroupDetails = async (groupId: string): Promise<GroupDetails> 
   return { group, members, sessions };
 };
 
-/** Tworzy nowy post / sesję degustacyjną w grupie. */
+/** Pobiera szczegóły jednej aktywnej sesji wraz z członkami grupy, trunkami i ocenami. */
+export const fetchSessionDetails = async (
+  groupId: string,
+  sessionId: string,
+): Promise<SessionDetails> => {
+  const details = await fetchGroupDetails(groupId);
+  const session = details.sessions.find((s) => s.id === sessionId);
+  if (!session) {
+    throw new Error('Nie znaleziono wybranej sesji degustacyjnej.');
+  }
+  return {
+    group: details.group,
+    members: details.members,
+    session,
+  };
+};
+
+/** Tworzy nowy post / sesję degustacyjną w grupie (z wieloma trunkami w `session_drinks`). */
 export const createTastingSession = async (
   input: NewSessionInput,
   user?: User,
 ): Promise<TastingSessionRecord> => {
-  if (!input.drinkId) {
-    throw new Error('Wybierz trunek do sesji degustacyjnej.');
+  const uniqueDrinkIds = Array.from(new Set(input.drinkIds.filter(Boolean)));
+  if (uniqueDrinkIds.length === 0) {
+    throw new Error('Wybierz co najmniej jeden trunek do sesji degustacyjnej.');
   }
 
   const currentUser = await resolveCurrentUser(user);
@@ -525,7 +702,7 @@ export const createTastingSession = async (
     .from('tasting_sessions')
     .insert({
       group_id: input.groupId,
-      drink_id: input.drinkId,
+      drink_id: uniqueDrinkIds[0],
       title: input.title?.trim() || null,
       notes: input.notes?.trim() || null,
       tasted_at: input.tastedAt || new Date().toISOString().slice(0, 10),
@@ -540,6 +717,10 @@ export const createTastingSession = async (
 
   const row = data as RawSessionRow;
   const author = unwrapSingle(row.author);
+  const primaryDrink = normalizeDrink(unwrapSingle(row.drink));
+
+  const savedDrinks = await saveSessionDrinks(row.id, uniqueDrinkIds);
+
   return {
     id: row.id,
     group_id: row.group_id,
@@ -549,19 +730,26 @@ export const createTastingSession = async (
     tasted_at: row.tasted_at,
     created_by: row.created_by,
     created_at: row.created_at,
-    drink: normalizeDrink(unwrapSingle(row.drink)),
+    drink: savedDrinks[0]?.drink ?? primaryDrink,
+    drinks:
+      savedDrinks.length > 0
+        ? savedDrinks
+        : buildFallbackSessionDrinks(row.id, row.drink_id, primaryDrink),
     author_username: author?.username ?? null,
     ratings: [],
   };
 };
 
-/** Edycja tytułu, daty i notatki sesji degustacyjnej (tylko dla twórcy). */
+/** Edycja tytułu, daty, notatki oraz listy trunków sesji degustacyjnej. */
 export const updateTastingSession = async (
   sessionId: string,
   payload: UpdateSessionInput,
   user?: User,
 ): Promise<Omit<TastingSessionRecord, 'ratings'>> => {
   const currentUser = await resolveCurrentUser(user);
+  const uniqueDrinkIds = payload.drinkIds
+    ? Array.from(new Set(payload.drinkIds.filter(Boolean)))
+    : undefined;
 
   const patch: Record<string, unknown> = {
     title: payload.title?.trim() || null,
@@ -570,8 +758,8 @@ export const updateTastingSession = async (
   if (payload.tastedAt) {
     patch.tasted_at = payload.tastedAt;
   }
-  if (payload.drinkId) {
-    patch.drink_id = payload.drinkId;
+  if (uniqueDrinkIds && uniqueDrinkIds.length > 0) {
+    patch.drink_id = uniqueDrinkIds[0];
   }
 
   const { data, error } = await supabase
@@ -593,6 +781,20 @@ export const updateTastingSession = async (
 
   const row = data as RawSessionRow;
   const author = unwrapSingle(row.author);
+  const primaryDrink = normalizeDrink(unwrapSingle(row.drink));
+
+  let resolvedDrinks: SessionDrinkRecord[];
+  if (uniqueDrinkIds && uniqueDrinkIds.length > 0) {
+    resolvedDrinks = await saveSessionDrinks(sessionId, uniqueDrinkIds);
+  } else {
+    const map = await fetchSessionDrinksMap([sessionId]);
+    const existing = map.get(sessionId);
+    resolvedDrinks =
+      existing && existing.length > 0
+        ? existing
+        : buildFallbackSessionDrinks(row.id, row.drink_id, primaryDrink);
+  }
+
   return {
     id: row.id,
     group_id: row.group_id,
@@ -602,7 +804,8 @@ export const updateTastingSession = async (
     tasted_at: row.tasted_at,
     created_by: row.created_by,
     created_at: row.created_at,
-    drink: normalizeDrink(unwrapSingle(row.drink)),
+    drink: resolvedDrinks[0]?.drink ?? primaryDrink,
+    drinks: resolvedDrinks,
     author_username: author?.username ?? null,
   };
 };

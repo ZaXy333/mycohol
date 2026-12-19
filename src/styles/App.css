@@ -154,17 +154,111 @@
   align-items: center;
 }
 
+/* --- Pasek zminimalizowanej aktywnej sesji -------------------------------- */
+.app-session-bar {
+  position: sticky;
+  top: 3.5rem;
+  z-index: 18;
+  border-bottom: 1px solid color-mix(in srgb, var(--mc-amber) 40%, var(--mc-border));
+  background: color-mix(in srgb, var(--mc-amber) 14%, var(--mc-surface));
+  backdrop-filter: blur(8px);
+}
+
+.app-session-bar__inner {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 0.4375rem 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.app-session-bar__restore {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.375rem;
+  font: inherit;
+  font-size: 0.84375rem;
+  text-align: left;
+  color: var(--mc-text);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.app-session-bar__restore:hover {
+  color: var(--mc-amber);
+}
+
+.app-session-bar__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-session-bar__cta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-weight: 700;
+  color: var(--mc-amber);
+}
+
+.app-session-bar__close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  color: var(--mc-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.app-session-bar__close:hover {
+  color: var(--mc-text);
+  background: rgb(255 255 255 / 0.08);
+}
+
+/* --- Baner aktualizacji wcześniejszej oceny ------------------------------- */
+.app-existing-notice {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6875rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #fde68a;
+  background: color-mix(in srgb, var(--mc-amber) 14%, var(--mc-surface));
+  border: 1px solid color-mix(in srgb, var(--mc-amber) 45%, var(--mc-border));
+  border-radius: 12px;
+}
+
 /* --- Komunikat sukcesu ---------------------------------------------------- */
 .app-notice {
+  position: sticky;
+  top: 4.25rem;
+  z-index: 19;
   display: flex;
   align-items: center;
   gap: 0.625rem;
   padding: 0.75rem 1rem;
   font-size: 0.875rem;
   color: #bbf7d0;
-  background: rgb(74 222 128 / 0.12);
-  border: 1px solid rgb(74 222 128 / 0.35);
+  background: color-mix(in srgb, #14532d 85%, var(--mc-surface));
+  border: 1px solid rgb(74 222 128 / 0.45);
   border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
 }
 
 .app-notice__icon {

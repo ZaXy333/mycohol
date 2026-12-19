@@ -2,11 +2,13 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react';
 import FlavorWheelSelector from './FlavorWheelSelector';
 import PolishDatePicker from './PolishDatePicker';
+import { toIsoDateInput } from '../utils/date';
 import {
   SIMPLE_WEIGHTS,
   calculateRating,
   formatRowForExcel,
   getProCategoryConfig,
+  getTierLabel,
   resolveProCategory,
   type Drink,
   type ProCategoryKey,
@@ -15,6 +17,7 @@ import {
   type RatingScore,
   type SimpleField,
   type SimpleScoreResult,
+  type Tier,
 } from '../utils/scoring';
 import '../styles/RatingForm.css';
 
@@ -47,7 +50,10 @@ export interface RatingFormInitialData {
   normalizedScore?: number;
   details?: Record<string, unknown>;
   comment?: string | null;
+  tastingDate?: string | null;
+  tasting_date?: string | null;
   createdAt?: string;
+  created_at?: string;
 }
 
 export interface RatingFormProps {
@@ -162,6 +168,9 @@ const ScoreField = ({
   const id = useId();
   const numeric = parseScore(value, min, max);
   const hasClearColumn = !required || reserveClearSlot;
+  const isAlignedToStep =
+    numeric === null ||
+    Math.abs(Math.round((numeric - min) / step) * step + min - numeric) < 1e-6;
 
   const handleBlur = () => {
     if (numeric !== null && String(numeric) !== value) onChange(String(numeric));
@@ -201,7 +210,7 @@ const ScoreField = ({
           inputMode="decimal"
           min={min}
           max={max}
-          step={step}
+          step={isAlignedToStep ? step : 'any'}
           value={value}
           placeholder="–"
           onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
@@ -294,8 +303,12 @@ const ValueForMoney = ({ value, hasPrice }: { value: number | null; hasPrice: bo
   </div>
 );
 
-const TierMeter = ({ tier }: { tier: number }) => (
-  <div className="rf-tier" role="img" aria-label={`Tier ${tier} z 6`}>
+const TierMeter = ({ tier }: { tier: Tier }) => (
+  <div
+    className="rf-tier"
+    role="img"
+    aria-label={`${getTierLabel(tier)} (${tier} z 6)`}
+  >
     {[1, 2, 3, 4, 5, 6].map((n) => (
       <span key={n} className={`rf-tier__seg${n <= tier ? ' is-on' : ''}`} />
     ))}
@@ -315,7 +328,9 @@ const SimplePreview = ({ score, hasPrice }: { score: SimpleScoreResult; hasPrice
           <span className="rf-score__num">{fmt(score.points10)}</span>
           <span className="rf-score__max">/ 10</span>
         </p>
-        <span className="rf-badge rf-badge--tier">Tier {score.tier}</span>
+        <span className={`rf-badge rf-badge--tier-${score.tier}`}>
+          {getTierLabel(score.tier)}
+        </span>
       </div>
       <TierMeter tier={score.tier} />
       <div className="rf-preview__stats">
@@ -371,18 +386,59 @@ const EMPTY_SIMPLE: SimpleState = { taste: '', power: '', smell: '', design: '' 
 
 const numToStr = (val: unknown): string => {
   if (val === null || val === undefined || val === '') return '';
-  const n = Number(val);
+  const normalized = typeof val === 'string' ? val.trim().replace(',', '.') : val;
+  if (normalized === '') return '';
+  const n = Number(normalized);
   return Number.isFinite(n) ? String(n) : '';
 };
 
-const toLocalDateInput = (iso?: string): string => {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+const readSimpleDetail = (
+  details: Record<string, unknown> | undefined,
+  field: SimpleField,
+): string => {
+  if (!details) return '';
+  const direct = numToStr(details[field]);
+  if (direct !== '') return direct;
+
+  for (const containerKey of ['values', 'scores', 'simple'] as const) {
+    const nested = details[containerKey];
+    if (nested && typeof nested === 'object') {
+      const nestedVal = numToStr((nested as Record<string, unknown>)[field]);
+      if (nestedVal !== '') return nestedVal;
+    }
+  }
+  return '';
+};
+
+const readInitialSimpleState = (
+  details: Record<string, unknown> | undefined,
+): SimpleState => ({
+  taste: readSimpleDetail(details, 'taste'),
+  power: readSimpleDetail(details, 'power'),
+  smell: readSimpleDetail(details, 'smell'),
+  design: readSimpleDetail(details, 'design'),
+});
+
+const hasAnySimpleField = (state: SimpleState): boolean =>
+  state.taste !== '' ||
+  state.power !== '' ||
+  state.smell !== '' ||
+  state.design !== '';
+
+const resolveInitialTastingDate = (initialData?: RatingFormInitialData): string => {
+  if (!initialData) return '';
+  const detailsTastingDate =
+    typeof initialData.details?.tasting_date === 'string'
+      ? initialData.details.tasting_date
+      : null;
+
+  return toIsoDateInput(
+    initialData.tastingDate ||
+      initialData.tasting_date ||
+      detailsTastingDate ||
+      initialData.createdAt ||
+      initialData.created_at,
+  );
 };
 
 const RatingForm = ({
@@ -409,7 +465,10 @@ const RatingForm = ({
   );
   const [variant, setVariant] = useState<SimpleVariant>(() => {
     const details = initialData?.details;
-    if (initialData?.mode === 'simple' && details?.variant === 'overall') {
+    if (initialData?.mode !== 'simple' || !details) return 'detailed';
+    if (details.variant === 'overall') return 'overall';
+    const parsedSimple = readInitialSimpleState(details);
+    if (!hasAnySimpleField(parsedSimple) && numToStr(details.overall) !== '') {
       return 'overall';
     }
     return 'detailed';
@@ -419,18 +478,20 @@ const RatingForm = ({
     if (initialData?.mode !== 'simple' || !details || details.variant === 'overall') {
       return EMPTY_SIMPLE;
     }
-    return {
-      taste: numToStr(details.taste),
-      power: numToStr(details.power),
-      smell: numToStr(details.smell),
-      design: numToStr(details.design),
-    };
+    return readInitialSimpleState(details);
   });
   const [overall, setOverall] = useState<string>(() => {
     const details = initialData?.details;
-    if (initialData?.mode === 'simple' && details?.variant === 'overall') {
+    if (initialData?.mode !== 'simple') return '';
+    const isOverall =
+      details?.variant === 'overall' ||
+      (!hasAnySimpleField(readInitialSimpleState(details)) &&
+        numToStr(details?.overall) !== '');
+    if (isOverall) {
       return (
-        numToStr(details.overall) ||
+        numToStr(details?.overall) ||
+        numToStr(details?.points_10) ||
+        numToStr(details?.points10) ||
         (initialData.normalizedScore !== undefined
           ? String(Math.round(initialData.normalizedScore) / 10)
           : '')
@@ -466,7 +527,7 @@ const RatingForm = ({
     return raw === 'yes' || raw === 'no' || raw === 'maybe' ? raw : null;
   });
   const [tastedAt, setTastedAt] = useState<string>(() =>
-    toLocalDateInput(initialData?.createdAt),
+    resolveInitialTastingDate(initialData),
   );
   const [comment, setComment] = useState<string>(() => initialData?.comment ?? '');
   const [copyStatus, setCopyStatus] = useState<CopyStatus>('idle');

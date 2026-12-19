@@ -1,6 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { ArrowLeft, CheckCircle2, LogOut, Wine, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Info,
+  LogOut,
+  Play,
+  Wine,
+  X,
+} from 'lucide-react';
+import ActiveSessionView, {
+  type MinimizedSessionInfo,
+} from './components/ActiveSessionView';
 import AddDrinkModal from './components/AddDrinkModal';
 import AppNav, { type AppTab } from './components/AppNav';
 import AuthScreen from './components/AuthScreen';
@@ -25,10 +37,12 @@ import {
   createRating,
   deleteDrink,
   fetchDrinks,
+  fetchUserRatingForDrink,
   getCategoryLabel,
   toScoringDrink,
   updateRating,
   type DrinkRecord,
+  type ExistingUserRating,
 } from './lib/drinks';
 import {
   normalizeInviteCode,
@@ -38,6 +52,14 @@ import {
 import { fetchOrCreateProfile } from './lib/profile';
 import type { RatingRecord } from './lib/ratings';
 import { supabase } from './lib/supabase';
+import {
+  parseRouteFromLocation,
+  pushRoute,
+  replaceRoute,
+  routesEqual,
+  type AppRouteState,
+  type GroupsSubTab,
+} from './utils/router';
 import './styles/App.css';
 
 interface RatingSessionContext {
@@ -50,6 +72,13 @@ interface EditingRatingState {
   id: string;
   initialData: RatingFormInitialData;
 }
+
+interface ToastNotice {
+  id: number;
+  text: string;
+}
+
+const MINIMIZED_SESSION_STORAGE_KEY = 'mycohol.minimizedSession';
 
 const formatDrinkLabel = (drink: DrinkRecord): string =>
   drink.brand ? `${drink.brand} ${drink.name}` : drink.name;
@@ -70,6 +99,25 @@ const readJoinCodeFromUrl = (): string | null => {
   return normalized || null;
 };
 
+const readMinimizedSession = (): MinimizedSessionInfo | null => {
+  try {
+    const raw = window.sessionStorage.getItem(MINIMIZED_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<MinimizedSessionInfo>;
+    if (
+      typeof parsed.sessionId === 'string' &&
+      typeof parsed.groupId === 'string' &&
+      typeof parsed.title === 'string' &&
+      typeof parsed.groupName === 'string'
+    ) {
+      return parsed as MinimizedSessionInfo;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
 function App() {
   const [initialJoinCode, setInitialJoinCode] = useState<string | null>(() =>
     readJoinCodeFromUrl(),
@@ -79,10 +127,11 @@ function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<AppTab>(() =>
-    readJoinCodeFromUrl() ? 'groups' : 'base',
+  const [route, setRoute] = useState<AppRouteState>(() =>
+    parseRouteFromLocation(),
   );
-  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [minimizedSession, setMinimizedSession] =
+    useState<MinimizedSessionInfo | null>(() => readMinimizedSession());
   const [ratingsRefreshKey, setRatingsRefreshKey] = useState(0);
 
   const [drinks, setDrinks] = useState<DrinkRecord[]>([]);
@@ -97,19 +146,144 @@ function App() {
     () => new Set(),
   );
 
-  const [selectedDrink, setSelectedDrink] = useState<DrinkRecord | null>(null);
+  const [selectedDrinkCache, setSelectedDrinkCache] =
+    useState<DrinkRecord | null>(null);
   const [ratingSessionContext, setRatingSessionContext] =
     useState<RatingSessionContext | null>(null);
-  const [editingRating, setEditingRating] = useState<EditingRatingState | null>(null);
+  const [editingRating, setEditingRating] =
+    useState<EditingRatingState | null>(null);
+  const [existingSoloLookup, setExistingSoloLookup] = useState<{
+    drinkId: string;
+    rating: ExistingUserRating | null;
+  } | null>(null);
+
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [editingDrink, setEditingDrink] = useState<DrinkRecord | null>(null);
   const [deletingDrinkId, setDeletingDrinkId] = useState<string | null>(null);
   const [drinkActionError, setDrinkActionError] = useState<string | null>(null);
   const [savingRating, setSavingRating] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<ToastNotice | null>(null);
 
   const userId = session?.user.id ?? null;
+
+  const showNotice = useCallback((text: string) => {
+    setNotice({ id: Date.now() + Math.random(), text });
+  }, []);
+
+  // Automatyczne ukrywanie zielonego toastu po 3,5 s
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => {
+      setNotice(null);
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  // Synchronizacja zminimalizowanej sesji z sessionStorage
+  useEffect(() => {
+    try {
+      if (minimizedSession) {
+        window.sessionStorage.setItem(
+          MINIMIZED_SESSION_STORAGE_KEY,
+          JSON.stringify(minimizedSession),
+        );
+      } else {
+        window.sessionStorage.removeItem(MINIMIZED_SESSION_STORAGE_KEY);
+      }
+    } catch {
+      /* ignoruj błędy storage w trybie prywatnym */
+    }
+  }, [minimizedSession]);
+
+  // Routing / historia przeglądarki (F5 + przycisk Wstecz)
+  const navigate = useCallback((next: AppRouteState) => {
+    setRoute((prev) => {
+      if (routesEqual(prev, next)) return prev;
+      pushRoute(next);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    replaceRoute(parseRouteFromLocation());
+
+    const handlePopState = () => {
+      setRoute(parseRouteFromLocation());
+      setEditingRating(null);
+      setRatingSessionContext(null);
+      setSaveError(null);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  // Supabase Realtime + automatyczny refetch przy powrocie do karty / fokusie okna
+  const lastFocusRefreshRef = useRef(0);
+  useEffect(() => {
+    if (!userId) return;
+
+    let ratingsTimer: number | undefined;
+    let drinksTimer: number | undefined;
+
+    const triggerRatingsRefresh = () => {
+      window.clearTimeout(ratingsTimer);
+      ratingsTimer = window.setTimeout(() => {
+        setRatingsRefreshKey((prev) => prev + 1);
+      }, 250);
+    };
+
+    const triggerDrinksRefresh = () => {
+      window.clearTimeout(drinksTimer);
+      drinksTimer = window.setTimeout(() => {
+        setDrinksReloadKey((prev) => prev + 1);
+      }, 250);
+    };
+
+    const channel = supabase
+      .channel('mycohol-live-updates')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'ratings' },
+        triggerRatingsRefresh,
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'tasting_sessions' },
+        triggerRatingsRefresh,
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'session_drinks' },
+        triggerRatingsRefresh,
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'drinks' },
+        triggerDrinksRefresh,
+      )
+      .subscribe();
+
+    const triggerForegroundRefresh = () => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastFocusRefreshRef.current < 1500) return;
+      lastFocusRefreshRef.current = now;
+      setRatingsRefreshKey((prev) => prev + 1);
+    };
+
+    window.addEventListener('focus', triggerForegroundRefresh);
+    document.addEventListener('visibilitychange', triggerForegroundRefresh);
+
+    return () => {
+      window.clearTimeout(ratingsTimer);
+      window.clearTimeout(drinksTimer);
+      window.removeEventListener('focus', triggerForegroundRefresh);
+      document.removeEventListener('visibilitychange', triggerForegroundRefresh);
+      void supabase.removeChannel(channel);
+    };
+  }, [userId]);
 
   useEffect(() => {
     let active = true;
@@ -127,17 +301,17 @@ function App() {
       setAuthLoading(false);
       if (!nextSession) {
         setUsername(null);
-        setActiveTab('base');
-        setSelectedGroupId(null);
         setDrinks([]);
         setDrinksLoading(true);
         setDrinksError(null);
         setBarItems([]);
         setBarLoading(true);
         setBarError(null);
-        setSelectedDrink(null);
+        setSelectedDrinkCache(null);
         setRatingSessionContext(null);
         setEditingRating(null);
+        setExistingSoloLookup(null);
+        setMinimizedSession(null);
         setAddModalOpen(false);
         setEditingDrink(null);
         setDeletingDrinkId(null);
@@ -222,6 +396,47 @@ function App() {
       active = false;
     };
   }, [userId]);
+
+  const selectedDrink = useMemo<DrinkRecord | null>(() => {
+    if (!route.drinkId) return null;
+    const fromList = drinks.find((d) => d.id === route.drinkId);
+    if (fromList) return fromList;
+    if (selectedDrinkCache?.id === route.drinkId) return selectedDrinkCache;
+    return null;
+  }, [route.drinkId, drinks, selectedDrinkCache]);
+
+  const existingSoloRating =
+    !editingRating &&
+    selectedDrink &&
+    existingSoloLookup?.drinkId === selectedDrink.id
+      ? existingSoloLookup.rating
+      : null;
+  const existingSoloLoading =
+    !editingRating &&
+    Boolean(selectedDrink) &&
+    existingSoloLookup?.drinkId !== selectedDrink?.id;
+
+  // Sprawdzenie czy użytkownik już ocenił wybrany trunek (Max 1 ocena per trunek)
+  useEffect(() => {
+    if (!userId || !selectedDrink || editingRating) return;
+
+    let active = true;
+    const targetDrinkId = selectedDrink.id;
+
+    fetchUserRatingForDrink(targetDrinkId, userId)
+      .then((found) => {
+        if (!active) return;
+        setExistingSoloLookup({ drinkId: targetDrinkId, rating: found });
+      })
+      .catch(() => {
+        if (!active) return;
+        setExistingSoloLookup({ drinkId: targetDrinkId, rating: null });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [userId, selectedDrink, editingRating, ratingsRefreshKey]);
 
   const barStatusByDrink = useMemo(() => {
     const map = new Map<string, BarStatus>();
@@ -325,7 +540,7 @@ function App() {
     const url = new URL(window.location.href);
     if (url.searchParams.has('join')) {
       url.searchParams.delete('join');
-      window.history.replaceState({}, '', url.toString());
+      window.history.replaceState(window.history.state, '', url.toString());
     }
   }, []);
 
@@ -339,40 +554,131 @@ function App() {
   };
 
   const handleSelectTab = (tab: AppTab) => {
-    setActiveTab(tab);
-    setSelectedDrink(null);
+    setSelectedDrinkCache(null);
     setRatingSessionContext(null);
     setEditingRating(null);
     setSaveError(null);
+    navigate({
+      tab,
+      groupsSubTab: tab === 'groups' ? route.groupsSubTab : 'groups',
+      groupId: null,
+      sessionId: null,
+      friendId: null,
+      drinkId: null,
+    });
+  };
+
+  const handleChangeGroupsSubTab = (nextSubTab: GroupsSubTab) => {
+    navigate({
+      tab: 'groups',
+      groupsSubTab: nextSubTab,
+      groupId: null,
+      sessionId: null,
+      friendId: null,
+      drinkId: null,
+    });
+  };
+
+  const handleSelectGroup = (groupId: string | null) => {
+    navigate({
+      tab: 'groups',
+      groupsSubTab: 'groups',
+      groupId,
+      sessionId: null,
+      friendId: null,
+      drinkId: null,
+    });
+  };
+
+  const handleSelectFriend = (friendId: string | null) => {
+    navigate({
+      tab: 'groups',
+      groupsSubTab: 'friends',
+      groupId: null,
+      sessionId: null,
+      friendId,
+      drinkId: null,
+    });
+  };
+
+  const handleOpenSession = (
+    tastingSession: TastingSessionRecord,
+    groupName: string,
+  ) => {
+    setSelectedDrinkCache(null);
+    setRatingSessionContext(null);
+    setEditingRating(null);
+    setSaveError(null);
+    setMinimizedSession({
+      sessionId: tastingSession.id,
+      groupId: tastingSession.group_id,
+      title:
+        tastingSession.title ||
+        (tastingSession.drink
+          ? formatDrinkLabel(tastingSession.drink)
+          : 'Sesja degustacyjna'),
+      groupName,
+    });
+    navigate({
+      tab: 'groups',
+      groupsSubTab: 'groups',
+      groupId: tastingSession.group_id,
+      sessionId: tastingSession.id,
+      friendId: null,
+      drinkId: null,
+    });
+  };
+
+  const handleMinimizeSession = (info: MinimizedSessionInfo) => {
+    setMinimizedSession(info);
+    navigate({
+      tab: 'groups',
+      groupsSubTab: 'groups',
+      groupId: info.groupId,
+      sessionId: null,
+      friendId: null,
+      drinkId: null,
+    });
+  };
+
+  const handleRestoreMinimizedSession = () => {
+    if (!minimizedSession) return;
+    setSelectedDrinkCache(null);
+    setRatingSessionContext(null);
+    setEditingRating(null);
+    setSaveError(null);
+    navigate({
+      tab: 'groups',
+      groupsSubTab: 'groups',
+      groupId: minimizedSession.groupId,
+      sessionId: minimizedSession.sessionId,
+      friendId: null,
+      drinkId: null,
+    });
   };
 
   const handleSelectDrink = (drink: DrinkRecord) => {
-    setSelectedDrink(drink);
+    setSelectedDrinkCache(drink);
     setRatingSessionContext(null);
     setEditingRating(null);
     setSaveError(null);
     setNotice(null);
+    navigate({
+      ...route,
+      drinkId: drink.id,
+    });
   };
 
   const handleRateSession = (
     tastingSession: TastingSessionRecord,
     groupName: string,
   ) => {
-    if (!tastingSession.drink) return;
-    setSelectedDrink(tastingSession.drink);
-    setRatingSessionContext({
-      sessionId: tastingSession.id,
-      groupName,
-      sessionTitle: tastingSession.title,
-    });
-    setEditingRating(null);
-    setSaveError(null);
-    setNotice(null);
+    handleOpenSession(tastingSession, groupName);
   };
 
   const handleEditProfileRating = (rating: RatingRecord) => {
     if (!rating.drink) return;
-    setSelectedDrink(rating.drink);
+    setSelectedDrinkCache(rating.drink);
     setRatingSessionContext(null);
     setEditingRating({
       id: rating.id,
@@ -381,11 +687,16 @@ function App() {
         normalizedScore: rating.normalized_score,
         details: rating.details,
         comment: rating.comment,
+        tastingDate: rating.tasting_date ?? null,
         createdAt: rating.created_at,
       },
     });
     setSaveError(null);
     setNotice(null);
+    navigate({
+      ...route,
+      drinkId: rating.drink.id,
+    });
   };
 
   const handleEditSessionRating = (
@@ -393,8 +704,11 @@ function App() {
     tastingSession: TastingSessionRecord,
     groupName: string,
   ) => {
-    if (!tastingSession.drink) return;
-    setSelectedDrink(tastingSession.drink);
+    const targetDrink =
+      tastingSession.drinks.find((d) => d.drink_id === rating.drink_id)?.drink ??
+      tastingSession.drink;
+    if (!targetDrink) return;
+    setSelectedDrinkCache(targetDrink);
     setRatingSessionContext({
       sessionId: tastingSession.id,
       groupName,
@@ -407,18 +721,27 @@ function App() {
         normalizedScore: rating.normalized_score,
         details: rating.details,
         comment: rating.comment,
+        tastingDate: rating.tasting_date ?? null,
         createdAt: rating.created_at,
       },
     });
     setSaveError(null);
     setNotice(null);
+    navigate({
+      ...route,
+      drinkId: targetDrink.id,
+    });
   };
 
   const handleBackFromRating = () => {
-    setSelectedDrink(null);
+    setSelectedDrinkCache(null);
     setRatingSessionContext(null);
     setEditingRating(null);
     setSaveError(null);
+    navigate({
+      ...route,
+      drinkId: null,
+    });
   };
 
   const handleOpenAddDrink = () => {
@@ -442,7 +765,7 @@ function App() {
     setDrinks((prev) => [created, ...prev]);
     setAddModalOpen(false);
     setEditingDrink(null);
-    setNotice(`Dodano trunek „${formatDrinkLabel(created)}” do katalogu.`);
+    showNotice(`Dodano trunek „${formatDrinkLabel(created)}” do katalogu.`);
   };
 
   const handleDrinkUpdated = (updated: DrinkRecord) => {
@@ -455,7 +778,7 @@ function App() {
     setRatingsRefreshKey((prev) => prev + 1);
     setAddModalOpen(false);
     setEditingDrink(null);
-    setNotice(`Zaktualizowano trunek „${formatDrinkLabel(updated)}”.`);
+    showNotice(`Zaktualizowano trunek „${formatDrinkLabel(updated)}”.`);
   };
 
   const handleDeleteDrink = async (drink: DrinkRecord) => {
@@ -467,7 +790,7 @@ function App() {
       setDrinks((prev) => prev.filter((d) => d.id !== drink.id));
       setBarItems((prev) => prev.filter((item) => item.drink_id !== drink.id));
       setRatingsRefreshKey((prev) => prev + 1);
-      setNotice(`Usunięto trunek „${formatDrinkLabel(drink)}” z bazy.`);
+      showNotice(`Usunięto trunek „${formatDrinkLabel(drink)}” z bazy.`);
     } catch (err) {
       setDrinkActionError(
         err instanceof Error ? err.message : 'Nie udało się usunąć trunku.',
@@ -493,27 +816,33 @@ function App() {
       if (editingRating) {
         await updateRating(editingRating.id, value, session.user);
         setRatingsRefreshKey((prev) => prev + 1);
-        setNotice(
+        showNotice(
           `Zaktualizowano ocenę dla „${formatDrinkLabel(selectedDrink)}” (${formattedScore} / 100).`,
         );
       } else {
-        await createRating(
+        const result = await createRating(
           selectedDrink.id,
           value,
           session.user,
           ratingSessionContext?.sessionId ?? null,
         );
         setRatingsRefreshKey((prev) => prev + 1);
-        setNotice(
-          ratingSessionContext
-            ? `Zapisano ocenę w grupie „${ratingSessionContext.groupName}” dla „${formatDrinkLabel(selectedDrink)}” (${formattedScore} / 100).`
-            : `Zapisano ocenę dla „${formatDrinkLabel(selectedDrink)}” (${formattedScore} / 100).`,
+        showNotice(
+          result.updated
+            ? `Zaktualizowano wcześniejszą ocenę dla „${formatDrinkLabel(selectedDrink)}” (${formattedScore} / 100).`
+            : ratingSessionContext
+              ? `Zapisano ocenę w grupie „${ratingSessionContext.groupName}” dla „${formatDrinkLabel(selectedDrink)}” (${formattedScore} / 100).`
+              : `Zapisano ocenę dla „${formatDrinkLabel(selectedDrink)}” (${formattedScore} / 100).`,
         );
       }
 
-      setSelectedDrink(null);
+      setSelectedDrinkCache(null);
       setRatingSessionContext(null);
       setEditingRating(null);
+      navigate({
+        ...route,
+        drinkId: null,
+      });
     } catch (err) {
       setSaveError(
         err instanceof Error
@@ -524,6 +853,19 @@ function App() {
       setSavingRating(false);
     }
   };
+
+  const soloInitialData = useMemo<RatingFormInitialData | undefined>(() => {
+    if (editingRating) return editingRating.initialData;
+    if (!existingSoloRating) return undefined;
+    return {
+      mode: existingSoloRating.mode,
+      normalizedScore: existingSoloRating.normalized_score,
+      details: existingSoloRating.details,
+      comment: existingSoloRating.comment,
+      tastingDate: existingSoloRating.tasting_date ?? null,
+      createdAt: existingSoloRating.created_at,
+    };
+  }, [editingRating, existingSoloRating]);
 
   if (authLoading) {
     return (
@@ -536,6 +878,20 @@ function App() {
   if (!session) {
     return <AuthScreen />;
   }
+
+  const isViewingActiveSession =
+    route.tab === 'groups' &&
+    route.groupsSubTab === 'groups' &&
+    Boolean(route.groupId) &&
+    Boolean(route.sessionId) &&
+    !selectedDrink;
+
+  const showMinimizedBar =
+    minimizedSession !== null &&
+    !(
+      isViewingActiveSession &&
+      route.sessionId === minimizedSession.sessionId
+    );
 
   return (
     <div className="app-shell">
@@ -551,7 +907,7 @@ function App() {
           </button>
 
           <AppNav
-            activeTab={activeTab}
+            activeTab={route.tab}
             onSelectTab={handleSelectTab}
             variant="top"
           />
@@ -578,11 +934,42 @@ function App() {
         </div>
       </header>
 
+      {showMinimizedBar && minimizedSession && (
+        <div className="app-session-bar" role="region" aria-label="Zminimalizowana sesja degustacyjna">
+          <div className="app-session-bar__inner">
+            <button
+              type="button"
+              className="app-session-bar__restore"
+              onClick={handleRestoreMinimizedSession}
+            >
+              <Play size={14} aria-hidden="true" />
+              <span className="app-session-bar__text">
+                Aktywna sesja: <strong>{minimizedSession.title}</strong>
+                {' · '}
+                {minimizedSession.groupName}
+              </span>
+              <span className="app-session-bar__cta">
+                <span>wróć</span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </span>
+            </button>
+            <button
+              type="button"
+              className="app-session-bar__close"
+              onClick={() => setMinimizedSession(null)}
+              aria-label="Zamknij pasek aktywnej sesji"
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
+
       <main className="app-main">
         {notice && (
           <div className="app-notice" role="status" aria-live="polite">
             <CheckCircle2 size={18} className="app-notice__icon" aria-hidden="true" />
-            <p className="app-notice__text">{notice}</p>
+            <p className="app-notice__text">{notice.text}</p>
             <button
               type="button"
               className="app-notice__close"
@@ -604,7 +991,7 @@ function App() {
                 disabled={savingRating}
               >
                 <ArrowLeft size={16} aria-hidden="true" />
-                <span>{BACK_LABELS[activeTab]}</span>
+                <span>{BACK_LABELS[route.tab]}</span>
               </button>
             </div>
 
@@ -615,7 +1002,7 @@ function App() {
                   {selectedDrink.style ? ` · ${selectedDrink.style}` : ''}
                   {selectedDrink.country ? ` · ${selectedDrink.country}` : ''}
                 </p>
-                {editingRating && (
+                {(editingRating || existingSoloRating) && (
                   <span className="drink-banner__session">Edycja oceny</span>
                 )}
                 {ratingSessionContext && (
@@ -665,17 +1052,53 @@ function App() {
               )}
             </section>
 
-            <RatingForm
-              key={`${selectedDrink.id}-${ratingSessionContext?.sessionId ?? 'solo'}-${editingRating?.id ?? 'new'}`}
-              drink={toScoringDrink(selectedDrink)}
-              initialData={editingRating?.initialData}
-              submitLabel={editingRating ? 'Zapisz zmiany' : 'Zapisz ocenę'}
-              onSubmit={handleSaveRating}
-              submitting={savingRating}
-              submitError={saveError}
-            />
+            {!editingRating && existingSoloRating && !existingSoloLoading && (
+              <div className="app-existing-notice" role="status">
+                <Info size={16} aria-hidden="true" />
+                <span>Aktualizujesz swoją wcześniejszą ocenę</span>
+              </div>
+            )}
+
+            {existingSoloLoading ? (
+              <div className="app-loading" role="status">
+                Ładowanie poprzedniej oceny…
+              </div>
+            ) : (
+              <RatingForm
+                key={`${selectedDrink.id}-${ratingSessionContext?.sessionId ?? 'solo'}-${editingRating?.id ?? existingSoloRating?.id ?? 'new'}`}
+                drink={toScoringDrink(selectedDrink)}
+                initialData={soloInitialData}
+                submitLabel={
+                  editingRating
+                    ? 'Zapisz zmiany'
+                    : existingSoloRating
+                      ? 'Zaktualizuj ocenę'
+                      : 'Zapisz ocenę'
+                }
+                onSubmit={handleSaveRating}
+                submitting={savingRating}
+                submitError={saveError}
+              />
+            )}
           </>
-        ) : activeTab === 'base' ? (
+        ) : isViewingActiveSession && route.groupId && route.sessionId ? (
+          <ActiveSessionView
+            user={session.user}
+            groupId={route.groupId}
+            sessionId={route.sessionId}
+            allDrinks={drinks}
+            refreshKey={ratingsRefreshKey}
+            onBackToGroup={() => {
+              setMinimizedSession((prev) =>
+                prev?.sessionId === route.sessionId ? null : prev,
+              );
+              handleSelectGroup(route.groupId);
+            }}
+            onMinimize={handleMinimizeSession}
+            onRatingsChanged={handleGroupsChanged}
+            onNotify={showNotice}
+          />
+        ) : route.tab === 'base' ? (
           <DrinksList
             drinks={drinks}
             currentUserId={session.user.id}
@@ -692,20 +1115,25 @@ function App() {
             onAddClick={handleOpenAddDrink}
             onRetry={handleRetryDrinks}
           />
-        ) : activeTab === 'ranking' ? (
+        ) : route.tab === 'ranking' ? (
           <Leaderboard
             userId={session.user.id}
             refreshKey={ratingsRefreshKey}
             onSelectDrink={handleSelectDrink}
           />
-        ) : activeTab === 'groups' ? (
+        ) : route.tab === 'groups' ? (
           <GroupsView
             user={session.user}
             drinks={drinks}
-            selectedGroupId={selectedGroupId}
+            subTab={route.groupsSubTab}
+            selectedGroupId={route.groupId}
+            selectedFriendId={route.friendId}
             initialJoinCode={initialJoinCode}
             refreshKey={ratingsRefreshKey}
-            onSelectGroup={setSelectedGroupId}
+            onChangeSubTab={handleChangeGroupsSubTab}
+            onSelectGroup={handleSelectGroup}
+            onSelectFriend={handleSelectFriend}
+            onOpenSession={handleOpenSession}
             onGroupsChanged={handleGroupsChanged}
             onRatingsChanged={handleGroupsChanged}
             onClearInitialJoinCode={handleClearInitialJoinCode}
@@ -714,7 +1142,7 @@ function App() {
             onSelectDrink={handleSelectDrink}
             onOpenAddDrink={handleOpenAddDrink}
           />
-        ) : activeTab === 'profile' ? (
+        ) : route.tab === 'profile' ? (
           <ProfileView
             user={session.user}
             refreshKey={ratingsRefreshKey}
@@ -740,7 +1168,7 @@ function App() {
       </main>
 
       <AppNav
-        activeTab={activeTab}
+        activeTab={route.tab}
         onSelectTab={handleSelectTab}
         variant="bottom"
       />

@@ -9,10 +9,23 @@ import {
 import { fetchMyGroups, type GroupRecord } from '../lib/groups';
 import {
   fetchAllRatings,
+  fetchSessionIdsByGroups,
   getRatingValueForMoney,
   type RatingRecord,
 } from '../lib/ratings';
-import { calculateValueForMoney, getTier, round, type Tier } from '../utils/scoring';
+import {
+  formatDatePl,
+  getRatingDateSource,
+  parseDateValue,
+} from '../utils/date';
+import {
+  calculateValueForMoney,
+  getTier,
+  getTierInfo,
+  getTierLabel,
+  round,
+  type Tier,
+} from '../utils/scoring';
 import '../styles/Leaderboard.css';
 
 type RankingScope = 'global' | 'group' | 'mine';
@@ -46,13 +59,7 @@ const SORT_OPTIONS: ReadonlyArray<{ value: SortKey; label: string }> = [
 const fmtNumber = (value: number, digits = 2): string =>
   value.toLocaleString('pl-PL', { maximumFractionDigits: digits });
 
-const fmtDate = (iso: string): string => {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  const dd = String(date.getDate()).padStart(2, '0');
-  const mm = String(date.getMonth() + 1).padStart(2, '0');
-  return `${dd}-${mm}-${date.getFullYear()}`;
-};
+const fmtDate = (iso: string): string => formatDatePl(iso);
 
 const pluralizeRatings = (count: number): string => {
   if (count === 1) return '1 ocena';
@@ -91,7 +98,7 @@ const exportEntriesToCsv = (entries: LeaderboardEntry[], scope: RankingScope): v
     'Cena (PLN)',
     'Średnia (0-100)',
     'Średnia (0-10)',
-    'Tier',
+    'Poziom',
     'Jakość/cena',
     'Liczba ocen',
     'Ostatnia ocena',
@@ -109,7 +116,7 @@ const exportEntriesToCsv = (entries: LeaderboardEntry[], scope: RankingScope): v
     fmtCsvNum(entry.drink.price, 2),
     fmtCsvNum(entry.avgScore, 1),
     fmtCsvNum(entry.points10, 2),
-    entry.tier,
+    getTierLabel(entry.tier),
     fmtCsvNum(entry.valueForMoney, 2),
     entry.ratingsCount,
     fmtDate(entry.latestDate),
@@ -143,6 +150,9 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
 
   const [ratings, setRatings] = useState<RatingRecord[]>([]);
   const [myGroups, setMyGroups] = useState<GroupRecord[]>([]);
+  const [sessionIdsByGroup, setSessionIdsByGroup] = useState<
+    Map<string, Set<string>>
+  >(() => new Map());
   const [selectedGroupId, setSelectedGroupId] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -157,10 +167,13 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
     let active = true;
 
     Promise.all([fetchAllRatings(), fetchMyGroups()])
-      .then(([rows, groups]) => {
+      .then(async ([rows, groups]) => {
+        if (!active) return;
+        const sessionsMap = await fetchSessionIdsByGroups(groups.map((g) => g.id));
         if (!active) return;
         setRatings(rows);
         setMyGroups(groups);
+        setSessionIdsByGroup(sessionsMap);
         setSelectedGroupId((prev) =>
           prev && groups.some((g) => g.id === prev) ? prev : (groups[0]?.id ?? ''),
         );
@@ -191,10 +204,10 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
     [myGroups, selectedGroupId],
   );
 
-  const activeGroupMemberIds = useMemo(() => {
+  const activeGroupSessionIds = useMemo(() => {
     if (!activeGroup) return new Set<string>();
-    return new Set(activeGroup.members.map((m) => m.user_id));
-  }, [activeGroup]);
+    return sessionIdsByGroup.get(activeGroup.id) ?? new Set<string>();
+  }, [activeGroup, sessionIdsByGroup]);
 
   /** Oceny odfiltrowane po zakresie (Globalny / Grupowy / Moje oceny) i z podpiętym trunkiem. */
   const scopedEntries = useMemo<LeaderboardEntry[]>(() => {
@@ -215,10 +228,16 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
     for (const row of ratings) {
       if (!row.drink) continue;
       if (scope === 'mine' && row.user_id !== userId) continue;
-      if (scope === 'group' && !activeGroupMemberIds.has(row.user_id)) continue;
+      if (
+        scope === 'group' &&
+        (!row.session_id || !activeGroupSessionIds.has(row.session_id))
+      ) {
+        continue;
+      }
 
       const existing = grouped.get(row.drink.id);
       const vfm = getRatingValueForMoney(row);
+      const ratingDate = getRatingDateSource(row);
 
       if (!existing) {
         grouped.set(row.drink.id, {
@@ -227,7 +246,7 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
           count: 1,
           vfmSum: vfm ?? 0,
           vfmCount: vfm !== null ? 1 : 0,
-          latestDate: row.created_at,
+          latestDate: ratingDate,
         });
       } else {
         existing.scoreSum += row.normalized_score;
@@ -236,8 +255,10 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
           existing.vfmSum += vfm;
           existing.vfmCount += 1;
         }
-        if (row.created_at > existing.latestDate) {
-          existing.latestDate = row.created_at;
+        const rowTs = parseDateValue(ratingDate)?.getTime() ?? 0;
+        const latestTs = parseDateValue(existing.latestDate)?.getTime() ?? 0;
+        if (rowTs > latestTs) {
+          existing.latestDate = ratingDate;
         }
       }
     }
@@ -263,7 +284,7 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
     }
 
     return list;
-  }, [ratings, scope, userId, activeGroup, activeGroupMemberIds]);
+  }, [ratings, scope, userId, activeGroup, activeGroupSessionIds]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<DrinkCategoryFilter, number> = {
@@ -298,8 +319,8 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
         case 'price':
           return entry.drink.price;
         case 'date': {
-          const ts = new Date(entry.latestDate).getTime();
-          return Number.isNaN(ts) ? null : ts;
+          const parsed = parseDateValue(entry.latestDate);
+          return parsed ? parsed.getTime() : null;
         }
       }
     };
@@ -506,7 +527,7 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
               : scope === 'group'
                 ? myGroups.length === 0
                   ? 'Dołącz do grupy w zakładce Grupy, aby zobaczyć ranking grupowy.'
-                  : 'Członkowie wybranej grupy nie mają jeszcze ocen pasujących do tego filtra.'
+                  : 'Wybrana grupa nie ma jeszcze ocen z sesji degustacyjnych pasujących do tego filtra.'
                 : 'Brak ocen pasujących do wybranego filtra.'}
           </p>
         </div>
@@ -549,7 +570,12 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
                       {entry.drink.style && (
                         <span className="lb-pill">{entry.drink.style}</span>
                       )}
-                      <span className="lb-pill">Tier {entry.tier}</span>
+                      <span
+                        className={`lb-tier lb-tier--${entry.tier}`}
+                        title={`Skala ${getTierInfo(entry.tier).range}/10`}
+                      >
+                        {getTierLabel(entry.tier)}
+                      </span>
                     </div>
 
                     <div className="lb-info__title-group">

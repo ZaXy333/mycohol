@@ -1,0 +1,491 @@
+/* ==========================================================================
+   ActiveSessionView (Aktywna sesja degustacyjna) – Mycohol
+   ========================================================================== */
+
+.asv {
+  display: flex;
+  flex-direction: column;
+  gap: 1.125rem;
+}
+
+.asv-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.asv-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.25rem;
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 16px;
+}
+
+.asv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4375rem;
+  min-height: 2.5rem;
+  padding: 0.4375rem 0.9375rem;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.asv-btn--compact {
+  min-height: 2.125rem;
+  padding: 0.3125rem 0.75rem;
+  font-size: 0.8125rem;
+}
+
+.asv-btn--secondary {
+  color: var(--mc-text);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+}
+
+.asv-btn--secondary:hover:not(:disabled) {
+  border-color: var(--mc-amber);
+  color: var(--mc-amber);
+}
+
+.asv-btn--minimize {
+  color: var(--mc-amber);
+  background: color-mix(in srgb, var(--mc-amber) 14%, var(--mc-surface-2));
+  border: 1px solid color-mix(in srgb, var(--mc-amber) 40%, var(--mc-border));
+}
+
+.asv-btn--minimize:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--mc-amber) 22%, var(--mc-surface-2));
+}
+
+.asv-btn:disabled,
+.asv-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.asv-eyebrow {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mc-amber);
+}
+
+.asv-hero__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.asv-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  padding: 0.1875rem 0.625rem;
+  font-size: 0.75rem;
+  color: var(--mc-muted);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 999px;
+}
+
+.asv-title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--mc-text);
+}
+
+.asv-notes {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: var(--mc-muted);
+}
+
+.asv-section-title {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  color: var(--mc-text);
+}
+
+.asv-section-sub {
+  margin: 0.1875rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--mc-muted);
+}
+
+/* --- Kolejka trunków ------------------------------------------------------ */
+.asv-queue__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.asv-queue__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.asv-queue-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem;
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 12px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.asv-queue-item.is-active {
+  border-color: var(--mc-amber);
+  background: color-mix(in srgb, var(--mc-amber) 12%, var(--mc-surface-2));
+}
+
+.asv-queue-item__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.375rem 0.5rem;
+  font: inherit;
+  text-align: left;
+  color: var(--mc-text);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.asv-queue-item__pos {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 2rem;
+  height: 2rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-amber);
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 8px;
+}
+
+.asv-queue-item.is-active .asv-queue-item__pos {
+  color: #1a1206;
+  background: var(--mc-amber);
+  border-color: transparent;
+}
+
+.asv-queue-item__info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.asv-queue-item__title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--mc-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.asv-queue-item__sub {
+  font-size: 0.75rem;
+  color: var(--mc-muted);
+}
+
+.asv-queue-item__done {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  color: #4ade80;
+  background: rgb(74 222 128 / 0.14);
+  border: 1px solid rgb(74 222 128 / 0.35);
+  border-radius: 999px;
+}
+
+.asv-queue-item__order {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1875rem;
+}
+
+.asv-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.5rem;
+  padding: 0;
+  color: var(--mc-muted);
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.asv-icon-btn:hover:not(:disabled) {
+  color: var(--mc-amber);
+  border-color: var(--mc-amber);
+}
+
+.asv-queue-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--mc-border);
+}
+
+.asv-select {
+  flex: 1;
+  min-width: 14rem;
+  min-height: 2.25rem;
+  padding: 0.375rem 0.75rem;
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--mc-text);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 10px;
+}
+
+/* --- Bieżący trunek i status członków ------------------------------------- */
+.asv-stage__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.asv-stage__title {
+  margin: 0.25rem 0 0;
+  font-size: 1.375rem;
+  font-weight: 700;
+  color: var(--mc-text);
+}
+
+.asv-stage__pager {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.asv-stage__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+  color: var(--mc-muted);
+}
+
+.asv-stage__meta strong {
+  color: var(--mc-text);
+}
+
+.asv-members-status {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--mc-border);
+}
+
+.asv-members-status__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.asv-members-status__title {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--mc-text);
+}
+
+.asv-members-status__count {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--mc-amber);
+}
+
+.asv-members-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.asv-member-status {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3125rem;
+  padding: 0.6875rem 0.8125rem;
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 12px;
+}
+
+.asv-member-status.is-rated {
+  border-color: rgb(74 222 128 / 0.32);
+}
+
+.asv-member-status.is-me {
+  background: color-mix(in srgb, var(--mc-amber) 7%, var(--mc-surface-2));
+}
+
+.asv-member-status__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.asv-member-status__name {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--mc-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.asv-status-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.4375rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  border-radius: 999px;
+}
+
+.asv-status-badge--done {
+  color: #bbf7d0;
+  background: rgb(74 222 128 / 0.14);
+  border: 1px solid rgb(74 222 128 / 0.35);
+}
+
+.asv-status-badge--wait {
+  color: var(--mc-muted);
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+}
+
+.asv-member-status__score {
+  font-size: 0.8125rem;
+  color: var(--mc-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.asv-member-status__score strong {
+  font-size: 0.9375rem;
+  color: var(--mc-amber);
+}
+
+.asv-member-status__comment {
+  margin: 0;
+  font-size: 0.78125rem;
+  line-height: 1.4;
+  color: var(--mc-muted);
+}
+
+/* --- Formularz oceny i baner aktualizacji --------------------------------- */
+.asv-rating-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.asv-update-notice {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6875rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #fde68a;
+  background: color-mix(in srgb, var(--mc-amber) 14%, var(--mc-surface));
+  border: 1px solid color-mix(in srgb, var(--mc-amber) 45%, var(--mc-border));
+  border-radius: 12px;
+}
+
+.asv-error {
+  margin: 0;
+  padding: 0.625rem 0.875rem;
+  font-size: 0.875rem;
+  color: #fecaca;
+  background: rgb(248 113 113 / 0.12);
+  border: 1px solid rgb(248 113 113 / 0.35);
+  border-radius: 10px;
+}
+
+.asv-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 2.5rem 1.25rem;
+  text-align: center;
+  color: var(--mc-muted);
+  background: var(--mc-surface);
+  border: 1px dashed var(--mc-border);
+  border-radius: 16px;
+}
+
+.asv-state--error {
+  border-style: solid;
+  border-color: rgb(248 113 113 / 0.35);
+  color: #fecaca;
+}
+
+.asv-state__text {
+  margin: 0;
+}
+
+.asv-btn:focus-visible,
+.asv-icon-btn:focus-visible,
+.asv-queue-item__main:focus-visible,
+.asv-select:focus-visible {
+  outline: 2px solid var(--mc-amber);
+  outline-offset: 2px;
+}

@@ -30,7 +30,13 @@ import {
   type ProfileTag,
   type ProfileTagType,
 } from '../utils/profileTags';
-import { round } from '../utils/scoring';
+import {
+  formatDatePl,
+  getRatingDateSource,
+  parseDateValue,
+  toIsoDateInput,
+} from '../utils/date';
+import { getTier, getTierLabel, round } from '../utils/scoring';
 import ConfirmModal from './ConfirmModal';
 import PolishDatePicker from './PolishDatePicker';
 import '../styles/ProfileView.css';
@@ -83,19 +89,12 @@ const MONTH_SHORT_PL = [
   'Gru',
 ] as const;
 
-const pad2 = (n: number): string => String(n).padStart(2, '0');
+const toLocalDayKey = (date: Date): string => toIsoDateInput(date);
 
-const toLocalDayKey = (date: Date): string =>
-  `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+const formatDisplayDate = (date: Date): string => formatDatePl(date);
 
-const formatDisplayDate = (date: Date): string =>
-  `${pad2(date.getDate())}-${pad2(date.getMonth() + 1)}-${date.getFullYear()}`;
-
-const formatIsoDate = (iso: string): string => {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return formatDisplayDate(d);
-};
+const formatRatingDate = (rating: RatingRecord): string =>
+  formatDatePl(getRatingDateSource(rating));
 
 const pluralizeRatings = (count: number): string => {
   if (count === 0) return 'brak ocen';
@@ -431,7 +430,9 @@ const ProfileView = ({
         const savedIso = await updateRatingDate(ratingId, nextIsoDay, user);
         setRatings((prev) =>
           prev.map((item) =>
-            item.id === ratingId ? { ...item, created_at: savedIso } : item,
+            item.id === ratingId
+              ? { ...item, created_at: savedIso, tasting_date: undefined }
+              : item,
           ),
         );
         setEditingDateId(null);
@@ -460,8 +461,8 @@ const ProfileView = ({
 
     const countsByDay = new Map<string, number>();
     for (const r of ratings) {
-      const d = new Date(r.created_at);
-      if (Number.isNaN(d.getTime())) continue;
+      const d = parseDateValue(getRatingDateSource(r));
+      if (!d) continue;
       const key = toLocalDayKey(d);
       countsByDay.set(key, (countsByDay.get(key) ?? 0) + 1);
     }
@@ -505,8 +506,8 @@ const ProfileView = ({
           );
 
     return [...filtered].sort((a, b) => {
-      const ta = new Date(a.created_at).getTime() || 0;
-      const tb = new Date(b.created_at).getTime() || 0;
+      const ta = parseDateValue(getRatingDateSource(a))?.getTime() ?? 0;
+      const tb = parseDateValue(getRatingDateSource(b))?.getTime() ?? 0;
       return historySort === 'newest' ? tb - ta : ta - tb;
     });
   }, [ratings, historyCategory, historySort]);
@@ -808,10 +809,7 @@ const ProfileView = ({
                   : null;
               const isEditingDate = editingDateId === rating.id;
               const isSavingDate = savingDateId === rating.id;
-              const ratingDateObj = new Date(rating.created_at);
-              const isoDay = Number.isNaN(ratingDateObj.getTime())
-                ? ''
-                : toLocalDayKey(ratingDateObj);
+              const isoDay = toIsoDateInput(getRatingDateSource(rating));
 
               return (
                 <li key={rating.id} className="pv-rating-card">
@@ -827,6 +825,9 @@ const ProfileView = ({
                         )}
                         <span className="pv-pill">
                           {rating.mode === 'pro' ? 'Tryb Pro' : 'Tryb Prosty'}
+                        </span>
+                        <span className={`pv-tier pv-tier--${getTier(points10)}`}>
+                          {getTierLabel(getTier(points10))}
                         </span>
                         {isEditingDate ? (
                           <div className="pv-inline-date">
@@ -856,7 +857,7 @@ const ProfileView = ({
                             <span>
                               {isSavingDate
                                 ? 'Zapisywanie…'
-                                : formatIsoDate(rating.created_at)}
+                                : formatRatingDate(rating)}
                             </span>
                             <span className="pv-date-pill__hint">Zmień</span>
                           </button>

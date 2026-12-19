@@ -36,6 +36,7 @@ import {
   getTagKey,
   parseProfileBio,
 } from '../utils/profileTags';
+import { formatDatePl, getRatingDateSource } from '../utils/date';
 import { round } from '../utils/scoring';
 import ConfirmModal from './ConfirmModal';
 import '../styles/FriendsSection.css';
@@ -46,13 +47,8 @@ const BUY_AGAIN_LABELS: Record<string, string> = {
   no: 'Kupię ponownie: Nie',
 };
 
-const formatDate = (iso: string): string => {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  return `${dd}-${mm}-${d.getFullYear()}`;
-};
+const formatRatingDate = (rating: RatingRecord): string =>
+  formatDatePl(getRatingDateSource(rating));
 
 const pluralizeRatings = (count: number): string => {
   if (count === 1) return '1 ocena';
@@ -82,6 +78,8 @@ type PendingRemoval = {
 export interface FriendsSectionProps {
   user: User;
   refreshKey: number;
+  selectedFriendId?: string | null;
+  onSelectFriend?: (friendId: string | null) => void;
   onSelectDrink?: (drink: DrinkRecord) => void;
   onIncomingCountChange?: (count: number) => void;
 }
@@ -89,6 +87,8 @@ export interface FriendsSectionProps {
 const FriendsSection = ({
   user,
   refreshKey,
+  selectedFriendId = null,
+  onSelectFriend,
   onSelectDrink,
   onIncomingCountChange,
 }: FriendsSectionProps) => {
@@ -115,10 +115,20 @@ const FriendsSection = ({
   const [actionError, setActionError] = useState<string | null>(null);
   const [pendingRemoval, setPendingRemoval] = useState<PendingRemoval | null>(null);
 
-  const [selectedFriend, setSelectedFriend] = useState<PublicProfile | null>(null);
+  const [cachedFriend, setCachedFriend] = useState<PublicProfile | null>(null);
   const [friendRatings, setFriendRatings] = useState<RatingRecord[]>([]);
   const [friendRatingsLoading, setFriendRatingsLoading] = useState(false);
   const [friendRatingsError, setFriendRatingsError] = useState<string | null>(null);
+
+  const selectedFriend = useMemo<PublicProfile | null>(() => {
+    if (!selectedFriendId) return null;
+    if (cachedFriend?.id === selectedFriendId) return cachedFriend;
+    const fromFriends = bundle.friends.find((f) => f.friend.id === selectedFriendId);
+    if (fromFriends) return fromFriends.friend;
+    const fromSearch = searchResults.find((p) => p.id === selectedFriendId);
+    if (fromSearch) return fromSearch;
+    return null;
+  }, [selectedFriendId, cachedFriend, bundle.friends, searchResults]);
 
   // Ładowanie relacji znajomych + statystyk ocen
   useEffect(() => {
@@ -217,7 +227,7 @@ const FriendsSection = ({
     return () => {
       active = false;
     };
-  }, [selectedFriend]);
+  }, [selectedFriend, refreshKey]);
 
   const relationByUserId = useMemo(() => {
     const map = new Map<
@@ -309,8 +319,9 @@ const FriendsSection = ({
           outgoing: prev.outgoing.filter((f) => f.id !== friendship.id),
         };
       });
-      if (selectedFriend?.id === friendship.friend.id) {
-        setSelectedFriend(null);
+      if (selectedFriendId === friendship.friend.id) {
+        setCachedFriend(null);
+        onSelectFriend?.(null);
       }
     } catch (err) {
       setActionError(
@@ -323,10 +334,16 @@ const FriendsSection = ({
   };
 
   const openFriendProfile = (profile: PublicProfile) => {
-    setSelectedFriend(profile);
+    setCachedFriend(profile);
     setFriendRatings([]);
     setFriendRatingsError(null);
     setFriendRatingsLoading(true);
+    onSelectFriend?.(profile.id);
+  };
+
+  const closeFriendProfile = () => {
+    setCachedFriend(null);
+    onSelectFriend?.(null);
   };
 
   const trimmedQuery = searchQuery.trim();
@@ -347,7 +364,7 @@ const FriendsSection = ({
           <button
             type="button"
             className="fs-btn fs-btn--secondary"
-            onClick={() => setSelectedFriend(null)}
+            onClick={closeFriendProfile}
           >
             <ArrowLeft size={16} aria-hidden="true" />
             <span>Wróć do listy znajomych</span>
@@ -455,7 +472,7 @@ const FriendsSection = ({
                           <span className="fs-pill">
                             {rating.mode === 'pro' ? 'Tryb Pro' : 'Tryb Prosty'}
                           </span>
-                          <span className="fs-pill">{formatDate(rating.created_at)}</span>
+                          <span className="fs-pill">{formatRatingDate(rating)}</span>
                           {servingStyle && (
                             <span className="fs-pill">{servingStyle}</span>
                           )}

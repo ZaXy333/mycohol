@@ -1,3 +1,4 @@
+import { getRatingDateSource } from '../utils/date';
 import {
   calculateValueForMoney,
   formatRowForExcel,
@@ -19,10 +20,12 @@ export interface RatingRecord {
   id: string;
   user_id: string;
   drink_id: string;
+  session_id: string | null;
   mode: 'simple' | 'pro';
   normalized_score: number;
   details: Record<string, unknown>;
   comment: string | null;
+  tasting_date?: string | null;
   created_at: string;
   drink: DrinkRecord | null;
   author: RatingAuthor | null;
@@ -53,6 +56,7 @@ interface RawRatingRow {
   id: string;
   user_id: string;
   drink_id: string;
+  session_id: string | null;
   mode: 'simple' | 'pro';
   normalized_score: number | string;
   details: Record<string, unknown> | null;
@@ -98,6 +102,7 @@ const normalizeRatingRow = (row: RawRatingRow): RatingRecord => {
     id: row.id,
     user_id: row.user_id,
     drink_id: row.drink_id,
+    session_id: row.session_id ?? null,
     mode: row.mode,
     normalized_score: Number(row.normalized_score) || 0,
     details: row.details && typeof row.details === 'object' ? row.details : {},
@@ -112,6 +117,7 @@ const RATINGS_SELECT = `
   id,
   user_id,
   drink_id,
+  session_id,
   mode,
   normalized_score,
   details,
@@ -165,6 +171,30 @@ export const fetchUserRatings = async (userId: string): Promise<RatingRecord[]> 
   return ((data ?? []) as RawRatingRow[]).map(normalizeRatingRow);
 };
 
+export const fetchSessionIdsByGroups = async (
+  groupIds: string[],
+): Promise<Map<string, Set<string>>> => {
+  const map = new Map<string, Set<string>>();
+  if (groupIds.length === 0) return map;
+
+  const { data, error } = await supabase
+    .from('tasting_sessions')
+    .select('id, group_id')
+    .in('group_id', groupIds);
+
+  if (error) {
+    throw new Error(`Nie udało się pobrać sesji grup: ${error.message}`);
+  }
+
+  for (const row of (data ?? []) as Array<{ id: string; group_id: string }>) {
+    const existing = map.get(row.group_id);
+    if (existing) existing.add(row.id);
+    else map.set(row.group_id, new Set([row.id]));
+  }
+
+  return map;
+};
+
 export const getRatingValueForMoney = (rating: RatingRecord): number | null => {
   const fromDetails = toOptionalNumber(rating.details.value_for_money);
   if (fromDetails !== null) return fromDetails;
@@ -182,7 +212,7 @@ export const formatSavedRatingForExcel = (rating: RatingRecord): string | null =
 
   const scoringDrink = {
     ...toScoringDrink(rating.drink),
-    date: rating.created_at,
+    date: getRatingDateSource(rating),
   };
 
   let input: RatingInput;

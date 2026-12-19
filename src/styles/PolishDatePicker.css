@@ -1,0 +1,255 @@
+/* ==========================================================================
+   PolishDatePicker (DD-MM-RRRR + polski kalendarz) – Mycohol
+   ========================================================================== */
+
+.pdp {
+  position: relative;
+  width: 100%;
+  max-width: 14rem;
+}
+
+.pdp-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.pdp-input {
+  width: 100%;
+  min-height: 2.625rem;
+  padding: 0.4375rem 2.5rem 0.4375rem 0.75rem;
+  font: inherit;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-text);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 10px;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease;
+}
+
+.pdp-input::placeholder {
+  color: var(--mc-muted);
+}
+
+.pdp-input:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--mc-amber) 45%, var(--mc-border));
+}
+
+.pdp-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.pdp-toggle {
+  position: absolute;
+  right: 0.25rem;
+  display: grid;
+  place-items: center;
+  width: 2.125rem;
+  height: 2.125rem;
+  padding: 0;
+  color: var(--mc-amber);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.pdp-toggle:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--mc-amber) 14%, transparent);
+}
+
+.pdp-toggle:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* --- Kalendarz popover ---------------------------------------------------- */
+.pdp-popover {
+  position: absolute;
+  top: calc(100% + 0.375rem);
+  left: 0;
+  z-index: 50;
+  width: 18.5rem;
+  max-width: calc(100vw - 2rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  padding: 0.875rem;
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 14px;
+  box-shadow: 0 20px 44px rgb(0 0 0 / 0.6);
+}
+
+.pdp-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.375rem;
+}
+
+.pdp-nav__btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  color: var(--mc-text);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.pdp-nav__btn:hover {
+  color: var(--mc-amber);
+  border-color: var(--mc-amber);
+}
+
+.pdp-nav__selects {
+  display: flex;
+  align-items: center;
+  gap: 0.3125rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.pdp-select {
+  flex: 1;
+  min-width: 0;
+  min-height: 2rem;
+  padding: 0.1875rem 0.375rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--mc-text);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.pdp-select--year {
+  flex: none;
+  width: 4.5rem;
+}
+
+.pdp-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  text-align: center;
+}
+
+.pdp-weekday {
+  font-size: 0.725rem;
+  font-weight: 700;
+  color: var(--mc-muted);
+  padding: 0.1875rem 0;
+}
+
+.pdp-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.pdp-day {
+  display: grid;
+  place-items: center;
+  height: 2.125rem;
+  padding: 0;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.pdp-day:hover {
+  background: var(--mc-surface-2);
+  border-color: color-mix(in srgb, var(--mc-amber) 45%, var(--mc-border));
+}
+
+.pdp-day.is-outside {
+  color: var(--mc-muted);
+  opacity: 0.42;
+}
+
+.pdp-day.is-today {
+  border-color: var(--mc-amber);
+  color: var(--mc-amber);
+  font-weight: 700;
+}
+
+.pdp-day.is-selected {
+  color: #1a1206;
+  font-weight: 700;
+  background: linear-gradient(135deg, var(--mc-amber), var(--mc-amber-deep));
+  border-color: transparent;
+  opacity: 1;
+}
+
+.pdp-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--mc-border);
+}
+
+.pdp-footer__btn {
+  padding: 0.25rem 0.625rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--mc-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.pdp-footer__btn:hover {
+  color: var(--mc-text);
+  background: var(--mc-surface-2);
+}
+
+.pdp-footer__btn--today {
+  color: var(--mc-amber);
+}
+
+.pdp-footer__btn--today:hover {
+  color: var(--mc-amber);
+  background: color-mix(in srgb, var(--mc-amber) 14%, transparent);
+}
+
+.pdp-input:focus-visible,
+.pdp-toggle:focus-visible,
+.pdp-nav__btn:focus-visible,
+.pdp-select:focus-visible,
+.pdp-day:focus-visible,
+.pdp-footer__btn:focus-visible {
+  outline: 2px solid var(--mc-amber);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pdp-input,
+  .pdp-toggle,
+  .pdp-nav__btn,
+  .pdp-day {
+    transition: none;
+  }
+}

@@ -139,6 +139,76 @@ export const createDrink = async (
   return normalizeDrinkRow(data as RawDrinkRow);
 };
 
+const DRINK_COLUMNS =
+  'id, category, style, serving, country, brand, name, price, abv, image_url, created_by, created_at';
+
+const resolveDrinkUserId = async (user?: User): Promise<string> => {
+  if (user) return user.id;
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) {
+    throw new Error('Musisz być zalogowany, aby wykonać tę operację.');
+  }
+  return data.user.id;
+};
+
+export const updateDrink = async (
+  drinkId: string,
+  input: NewDrinkInput,
+  user?: User,
+): Promise<DrinkRecord> => {
+  const userId = await resolveDrinkUserId(user);
+
+  const payload = {
+    category: input.category.trim(),
+    style: input.style?.trim() || null,
+    serving: input.serving?.trim() || null,
+    country: input.country?.trim() || null,
+    brand: input.brand?.trim() || null,
+    name: input.name.trim(),
+    price: input.price ?? null,
+    abv: input.abv ?? null,
+  };
+
+  const { data, error } = await supabase
+    .from('drinks')
+    .update(payload)
+    .eq('id', drinkId)
+    .eq('created_by', userId)
+    .select(DRINK_COLUMNS)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Nie udało się zaktualizować trunku: ${error.message}`);
+  }
+  if (!data) {
+    throw new Error(
+      'Nie udało się zaktualizować trunku (brak uprawnień lub brak polityki UPDATE RLS w tabeli drinks).',
+    );
+  }
+
+  return normalizeDrinkRow(data as RawDrinkRow);
+};
+
+export const deleteDrink = async (drinkId: string, user?: User): Promise<void> => {
+  const userId = await resolveDrinkUserId(user);
+
+  const { data, error } = await supabase
+    .from('drinks')
+    .delete()
+    .eq('id', drinkId)
+    .eq('created_by', userId)
+    .select('id');
+
+  if (error) {
+    throw new Error(`Nie udało się usunąć trunku: ${error.message}`);
+  }
+  if (!data || data.length === 0) {
+    throw new Error(
+      'Nie udało się usunąć trunku (brak uprawnień lub brak polityki DELETE RLS w tabeli drinks).',
+    );
+  }
+};
+
 const buildRatingDetails = (value: RatingFormValue): Record<string, unknown> => {
   const { rating, score, notes, servingStyle, wouldBuyAgain } = value;
   if (!rating || !score) return {};
@@ -235,14 +305,23 @@ export const updateRating = async (
   const dbMode: 'simple' | 'pro' = value.rating.mode === 'pro' ? 'pro' : 'simple';
   const details = buildRatingDetails(value);
 
+  const patch: Record<string, unknown> = {
+    mode: dbMode,
+    normalized_score: value.score.normalizedScore,
+    details,
+    comment: value.comment.trim() || null,
+  };
+
+  if (value.tastedAt && /^\d{4}-\d{2}-\d{2}$/.test(value.tastedAt)) {
+    const parsedDate = new Date(`${value.tastedAt}T12:00:00`);
+    if (!Number.isNaN(parsedDate.getTime())) {
+      patch.created_at = parsedDate.toISOString();
+    }
+  }
+
   const { data, error } = await supabase
     .from('ratings')
-    .update({
-      mode: dbMode,
-      normalized_score: value.score.normalizedScore,
-      details,
-      comment: value.comment.trim() || null,
-    })
+    .update(patch)
     .eq('id', ratingId)
     .eq('user_id', userId)
     .select('id');
@@ -253,6 +332,47 @@ export const updateRating = async (
   if (!data || data.length === 0) {
     throw new Error('Nie udało się zaktualizować oceny (brak uprawnień lub ocena nie istnieje).');
   }
+};
+
+export const updateRatingDate = async (
+  ratingId: string,
+  tastedAt: string,
+  user?: User,
+): Promise<string> => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tastedAt)) {
+    throw new Error('Nieprawidłowy format daty.');
+  }
+  const parsedDate = new Date(`${tastedAt}T12:00:00`);
+  if (Number.isNaN(parsedDate.getTime())) {
+    throw new Error('Nieprawidłowa data.');
+  }
+
+  let userId = user?.id;
+  if (!userId) {
+    const { data, error: userErr } = await supabase.auth.getUser();
+    if (userErr || !data.user) {
+      throw new Error('Musisz być zalogowany, aby zmienić datę oceny.');
+    }
+    userId = data.user.id;
+  }
+
+  const nextIso = parsedDate.toISOString();
+  const { data, error } = await supabase
+    .from('ratings')
+    .update({ created_at: nextIso })
+    .eq('id', ratingId)
+    .eq('user_id', userId)
+    .select('id, created_at')
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Nie udało się zmienić daty oceny: ${error.message}`);
+  }
+  if (!data) {
+    throw new Error('Nie udało się zmienić daty oceny (brak uprawnień lub ocena nie istnieje).');
+  }
+
+  return String(data.created_at);
 };
 
 export const deleteRating = async (ratingId: string, user?: User): Promise<void> => {

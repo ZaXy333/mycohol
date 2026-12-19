@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import type { ChangeEvent, FormEvent, MouseEvent } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { X } from 'lucide-react';
@@ -6,6 +6,7 @@ import {
   DRINK_CATEGORIES,
   DRINK_SERVINGS,
   createDrink,
+  updateDrink,
   type DrinkCategory,
   type DrinkRecord,
 } from '../lib/drinks';
@@ -13,13 +14,17 @@ import {
   WHISKY_REGIONS,
   WHISKY_TYPES,
   formatWhiskyStyle,
+  parseWhiskyClassification,
 } from '../utils/whisky';
 import '../styles/AddDrinkModal.css';
 
 export interface AddDrinkModalProps {
   user: User;
+  /** Jeśli podano – modal działa w trybie edycji tego trunku. */
+  editingDrink?: DrinkRecord | null;
   onClose: () => void;
-  onCreated: (drink: DrinkRecord) => void;
+  onCreated?: (drink: DrinkRecord) => void;
+  onUpdated?: (drink: DrinkRecord) => void;
 }
 
 const parseOptionalNumber = (raw: string): number | null | 'invalid' => {
@@ -30,22 +35,76 @@ const parseOptionalNumber = (raw: string): number | null | 'invalid' => {
   return parsed;
 };
 
-const AddDrinkModal = ({ user, onClose, onCreated }: AddDrinkModalProps) => {
+const toDrinkCategory = (raw: string | undefined): DrinkCategory => {
+  const lower = (raw ?? '').toLowerCase();
+  if (lower === 'beer' || lower === 'whisky' || lower === 'wine' || lower === 'other') {
+    return lower;
+  }
+  return 'beer';
+};
+
+const AddDrinkModal = ({
+  user,
+  editingDrink = null,
+  onClose,
+  onCreated,
+  onUpdated,
+}: AddDrinkModalProps) => {
   const titleId = useId();
   const baseId = useId();
+  const isEditing = editingDrink !== null;
 
-  const [category, setCategory] = useState<DrinkCategory>('beer');
-  const [style, setStyle] = useState('');
-  const [whiskyType, setWhiskyType] = useState('');
-  const [whiskyRegion, setWhiskyRegion] = useState('');
-  const [serving, setServing] = useState('');
-  const [country, setCountry] = useState('');
-  const [brand, setBrand] = useState('');
-  const [name, setName] = useState('');
-  const [price, setPrice] = useState('');
-  const [abv, setAbv] = useState('');
+  const initialWhisky = useMemo(
+    () =>
+      editingDrink && editingDrink.category.toLowerCase() === 'whisky'
+        ? parseWhiskyClassification(editingDrink)
+        : null,
+    [editingDrink],
+  );
+
+  const [category, setCategory] = useState<DrinkCategory>(() =>
+    editingDrink ? toDrinkCategory(editingDrink.category) : 'beer',
+  );
+  const [style, setStyle] = useState(() =>
+    editingDrink && editingDrink.category.toLowerCase() !== 'whisky'
+      ? (editingDrink.style ?? '')
+      : '',
+  );
+  const [whiskyType, setWhiskyType] = useState(() => initialWhisky?.type ?? '');
+  const [whiskyRegion, setWhiskyRegion] = useState(() => initialWhisky?.region ?? '');
+  const [serving, setServing] = useState(() => editingDrink?.serving ?? '');
+  const [country, setCountry] = useState(() => editingDrink?.country ?? '');
+  const [brand, setBrand] = useState(() => editingDrink?.brand ?? '');
+  const [name, setName] = useState(() => editingDrink?.name ?? '');
+  const [price, setPrice] = useState(() =>
+    editingDrink?.price !== null && editingDrink?.price !== undefined
+      ? String(editingDrink.price)
+      : '',
+  );
+  const [abv, setAbv] = useState(() =>
+    editingDrink?.abv !== null && editingDrink?.abv !== undefined
+      ? String(editingDrink.abv)
+      : '',
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Jeśli edytowana whisky ma niestandardowy typ/region spoza domyślnej listy, zachowaj go w opcjach
+  const whiskyTypeOptions = useMemo(() => {
+    const list: string[] = [...WHISKY_TYPES];
+    if (whiskyType && !list.includes(whiskyType)) {
+      list.unshift(whiskyType);
+    }
+    return list;
+  }, [whiskyType]);
+
+  const whiskyRegionOptions = useMemo(() => {
+    const list: string[] = [...WHISKY_REGIONS];
+    if (whiskyRegion && !list.includes(whiskyRegion)) {
+      list.unshift(whiskyRegion);
+    }
+    return list;
+  }, [whiskyRegion]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -93,25 +152,32 @@ const AddDrinkModal = ({ user, onClose, onCreated }: AddDrinkModalProps) => {
         category === 'whisky'
           ? formatWhiskyStyle(whiskyType, whiskyRegion)
           : style;
-      const created = await createDrink(
-        {
-          category,
-          style: resolvedStyle,
-          serving,
-          country,
-          brand,
-          name,
-          price: parsedPrice,
-          abv: parsedAbv,
-        },
-        user,
-      );
-      onCreated(created);
+
+      const payload = {
+        category,
+        style: resolvedStyle,
+        serving,
+        country,
+        brand,
+        name,
+        price: parsedPrice,
+        abv: parsedAbv,
+      };
+
+      if (isEditing && editingDrink) {
+        const updated = await updateDrink(editingDrink.id, payload, user);
+        onUpdated?.(updated);
+      } else {
+        const created = await createDrink(payload, user);
+        onCreated?.(created);
+      }
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : 'Nie udało się dodać trunku. Spróbuj ponownie.',
+          : isEditing
+            ? 'Nie udało się zaktualizować trunku. Spróbuj ponownie.'
+            : 'Nie udało się dodać trunku. Spróbuj ponownie.',
       );
     } finally {
       setSaving(false);
@@ -129,10 +195,12 @@ const AddDrinkModal = ({ user, onClose, onCreated }: AddDrinkModalProps) => {
         <header className="adm-header">
           <div>
             <h2 id={titleId} className="adm-title">
-              Dodaj nowy trunek
+              {isEditing ? 'Edytuj trunek' : 'Dodaj nowy trunek'}
             </h2>
             <p className="adm-subtitle">
-              Uzupełnij dane trunku, aby pojawił się w katalogu do oceniania.
+              {isEditing
+                ? 'Zaktualizuj dane wybranego trunku w katalogu.'
+                : 'Uzupełnij dane trunku, aby pojawił się w katalogu do oceniania.'}
             </p>
           </div>
           <button
@@ -245,7 +313,7 @@ const AddDrinkModal = ({ user, onClose, onCreated }: AddDrinkModalProps) => {
                     disabled={saving}
                   >
                     <option value="">— wybierz typ —</option>
-                    {WHISKY_TYPES.map((item) => (
+                    {whiskyTypeOptions.map((item) => (
                       <option key={item} value={item}>
                         {item}
                       </option>
@@ -267,7 +335,7 @@ const AddDrinkModal = ({ user, onClose, onCreated }: AddDrinkModalProps) => {
                     disabled={saving}
                   >
                     <option value="">— brak / inny —</option>
-                    {WHISKY_REGIONS.map((item) => (
+                    {whiskyRegionOptions.map((item) => (
                       <option key={item} value={item}>
                         {item}
                       </option>
@@ -373,7 +441,13 @@ const AddDrinkModal = ({ user, onClose, onCreated }: AddDrinkModalProps) => {
               className="adm-btn adm-btn--primary"
               disabled={saving}
             >
-              {saving ? 'Dodawanie…' : 'Dodaj trunek'}
+              {saving
+                ? isEditing
+                  ? 'Zapisywanie…'
+                  : 'Dodawanie…'
+                : isEditing
+                  ? 'Zapisz zmiany'
+                  : 'Dodaj trunek'}
             </button>
           </footer>
         </form>

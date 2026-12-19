@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import FlavorWheelSelector from './FlavorWheelSelector';
+import PolishDatePicker from './PolishDatePicker';
 import {
   SIMPLE_WEIGHTS,
   calculateRating,
@@ -36,6 +37,8 @@ export interface RatingFormValue {
   servingStyle: string | null;
   /** Czy użytkownik kupiłby trunek ponownie (`details.would_buy_again`). */
   wouldBuyAgain: WouldBuyAgain | null;
+  /** Data oceny w formacie YYYY-MM-DD (ustawiana w trybie edycji). */
+  tastedAt: string | null;
   comment: string;
 }
 
@@ -44,6 +47,7 @@ export interface RatingFormInitialData {
   normalizedScore?: number;
   details?: Record<string, unknown>;
   comment?: string | null;
+  createdAt?: string;
 }
 
 export interface RatingFormProps {
@@ -371,6 +375,16 @@ const numToStr = (val: unknown): string => {
   return Number.isFinite(n) ? String(n) : '';
 };
 
+const toLocalDateInput = (iso?: string): string => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
 const RatingForm = ({
   drink,
   initialMode = 'simple',
@@ -383,6 +397,8 @@ const RatingForm = ({
   className,
 }: RatingFormProps) => {
   const commentId = useId();
+  const dateId = useId();
+  const isEditing = initialData !== undefined;
 
   const proCategory = resolveProCategory(drink.category, drink.type);
   const proConfig = getProCategoryConfig(proCategory);
@@ -449,6 +465,9 @@ const RatingForm = ({
     const raw = initialData?.details?.would_buy_again;
     return raw === 'yes' || raw === 'no' || raw === 'maybe' ? raw : null;
   });
+  const [tastedAt, setTastedAt] = useState<string>(() =>
+    toLocalDateInput(initialData?.createdAt),
+  );
   const [comment, setComment] = useState<string>(() => initialData?.comment ?? '');
   const [copyStatus, setCopyStatus] = useState<CopyStatus>('idle');
   const copyTimer = useRef<number | undefined>(undefined);
@@ -517,20 +536,22 @@ const RatingForm = ({
       notes: activeNotes,
       servingStyle,
       wouldBuyAgain,
+      tastedAt: tastedAt || null,
       comment,
     });
-  }, [rating, score, activeNotes, servingStyle, wouldBuyAgain, comment]);
+  }, [rating, score, activeNotes, servingStyle, wouldBuyAgain, tastedAt, comment]);
 
   useEffect(() => () => window.clearTimeout(copyTimer.current), []);
 
   /* --- Kopiowanie do Excela ----------------------------------------------- */
   const handleCopy = useCallback(async () => {
     if (!rating) return;
-    const ok = await copyToClipboard(formatRowForExcel(rating, drink));
+    const drinkForExcel = tastedAt ? { ...drink, date: tastedAt } : drink;
+    const ok = await copyToClipboard(formatRowForExcel(rating, drinkForExcel));
     setCopyStatus(ok ? 'copied' : 'error');
     window.clearTimeout(copyTimer.current);
     copyTimer.current = window.setTimeout(() => setCopyStatus('idle'), 2500);
-  }, [rating, drink]);
+  }, [rating, drink, tastedAt]);
 
   /* --- Zapis oceny -------------------------------------------------------- */
   const handleSubmit = useCallback(() => {
@@ -541,6 +562,7 @@ const RatingForm = ({
       notes: activeNotes,
       servingStyle,
       wouldBuyAgain,
+      tastedAt: tastedAt || null,
       comment,
     });
   }, [
@@ -551,6 +573,7 @@ const RatingForm = ({
     activeNotes,
     servingStyle,
     wouldBuyAgain,
+    tastedAt,
     comment,
   ]);
 
@@ -707,9 +730,23 @@ const RatingForm = ({
             </>
           )}
 
-          {/* --- Sposób podania i Czy kupisz ponownie? --- */}
+          {/* --- Sposób podania, Czy kupisz ponownie? i Data (w trybie edycji) --- */}
           <section className="rf-card">
             <h3 className="rf-card__title">Szczegóły degustacji</h3>
+
+            {isEditing && (
+              <div className="rf-choice-group">
+                <label htmlFor={dateId} className="rf-choice-group__label">
+                  Data oceny
+                </label>
+                <PolishDatePicker
+                  id={dateId}
+                  value={tastedAt}
+                  onChange={setTastedAt}
+                  disabled={submitting}
+                />
+              </div>
+            )}
 
             <div className="rf-choice-group">
               <span className="rf-choice-group__label">Sposób podania</span>

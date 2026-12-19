@@ -1,6 +1,15 @@
 import { useId, useMemo, useState } from 'react';
 import type { ChangeEvent } from 'react';
-import { Bookmark, BookmarkCheck, Plus, RotateCcw, Search, X } from 'lucide-react';
+import {
+  Bookmark,
+  BookmarkCheck,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type { BarStatus } from '../lib/bar';
 import {
   getCategoryLabel,
@@ -13,6 +22,7 @@ import {
   parseWhiskyClassification,
   type WhiskyAgeFilter,
 } from '../utils/whisky';
+import ConfirmModal from './ConfirmModal';
 import MultiSelectFilter from './MultiSelectFilter';
 import '../styles/DrinksList.css';
 
@@ -70,11 +80,16 @@ const formatAbv = (abv: number): string =>
 
 export interface DrinksListProps {
   drinks: DrinkRecord[];
+  currentUserId: string;
   loading: boolean;
   error: string | null;
+  actionError?: string | null;
+  deletingDrinkId?: string | null;
   barStatusByDrink: ReadonlyMap<string, BarStatus>;
   barPendingIds: ReadonlySet<string>;
   onSelectDrink: (drink: DrinkRecord) => void;
+  onEditDrink: (drink: DrinkRecord) => void;
+  onDeleteDrink: (drink: DrinkRecord) => Promise<void> | void;
   onToggleBar: (drink: DrinkRecord) => void;
   onAddClick: () => void;
   onRetry: () => void;
@@ -82,11 +97,16 @@ export interface DrinksListProps {
 
 const DrinksList = ({
   drinks,
+  currentUserId,
   loading,
   error,
+  actionError = null,
+  deletingDrinkId = null,
   barStatusByDrink,
   barPendingIds,
   onSelectDrink,
+  onEditDrink,
+  onDeleteDrink,
   onToggleBar,
   onAddClick,
   onRetry,
@@ -101,6 +121,9 @@ const DrinksList = ({
   const [selectedAges, setSelectedAges] = useState<Exclude<WhiskyAgeFilter, 'all'>[]>([]);
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<DrinkSortKey>('newest');
+  const [pendingDeleteDrink, setPendingDeleteDrink] = useState<DrinkRecord | null>(
+    null,
+  );
 
   const toggleCategory = (value: DrinkCategoryFilter) => {
     if (value === 'all') {
@@ -472,6 +495,12 @@ const DrinksList = ({
         </div>
       )}
 
+      {actionError && (
+        <p className="dl-action-error" role="alert">
+          {actionError}
+        </p>
+      )}
+
       {loading ? (
         <div className="dl-state" role="status" aria-live="polite">
           Ładowanie trunków…
@@ -511,6 +540,8 @@ const DrinksList = ({
             const barStatus = barStatusByDrink.get(drink.id) ?? null;
             const inBar = barStatus !== null;
             const isPending = barPendingIds.has(drink.id);
+            const isOwner = drink.created_by === currentUserId;
+            const isDeleting = deletingDrinkId === drink.id;
             const whiskyInfo = whiskyInfoById.get(drink.id);
 
             return (
@@ -590,12 +621,64 @@ const DrinksList = ({
 
                     <span className="dl-card__cta">Oceń trunek →</span>
                   </button>
+
+                  {isOwner && (
+                    <div className="dl-card__owner-bar">
+                      <button
+                        type="button"
+                        className="dl-owner-btn"
+                        onClick={() => onEditDrink(drink)}
+                        disabled={isDeleting}
+                        aria-label={`Edytuj trunek ${drink.name}`}
+                      >
+                        <Pencil size={13} aria-hidden="true" />
+                        <span>Edytuj</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="dl-owner-btn dl-owner-btn--danger"
+                        onClick={() => setPendingDeleteDrink(drink)}
+                        disabled={isDeleting}
+                        aria-label={`Usuń trunek ${drink.name}`}
+                      >
+                        <Trash2 size={13} aria-hidden="true" />
+                        <span>{isDeleting ? 'Usuwanie…' : 'Usuń'}</span>
+                      </button>
+                    </div>
+                  )}
                 </article>
               </li>
             );
           })}
         </ul>
       )}
+
+      <ConfirmModal
+        open={pendingDeleteDrink !== null}
+        title="Usuń trunek z bazy"
+        message={
+          pendingDeleteDrink
+            ? `Czy na pewno chcesz usunąć „${
+                pendingDeleteDrink.brand
+                  ? `${pendingDeleteDrink.brand} ${pendingDeleteDrink.name}`
+                  : pendingDeleteDrink.name
+              }”? Usunięcie trunku spowoduje również usunięcie wszystkich powiązanych z nim ocen, sesji degustacyjnych i wpisów w barku. Tej operacji nie można cofnąć.`
+            : ''
+        }
+        confirmLabel="Usuń trunek"
+        loading={
+          pendingDeleteDrink !== null &&
+          deletingDrinkId === pendingDeleteDrink.id
+        }
+        onConfirm={() => {
+          if (!pendingDeleteDrink) return;
+          const target = pendingDeleteDrink;
+          void Promise.resolve(onDeleteDrink(target)).finally(() => {
+            setPendingDeleteDrink(null);
+          });
+        }}
+        onCancel={() => setPendingDeleteDrink(null)}
+      />
     </section>
   );
 };

@@ -344,6 +344,16 @@
   max-width: 30rem;
 }
 
+.dl-action-error {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+  color: #fecaca;
+  background: rgb(248 113 113 / 0.12);
+  border: 1px solid rgb(248 113 113 / 0.35);
+  border-radius: 12px;
+}
+
 /* --- Siatka kart trunków -------------------------------------------------- */
 .dl-grid {
   display: grid;
@@ -539,6 +549,48 @@
   color: var(--mc-amber);
 }
 
+.dl-card__owner-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.375rem;
+  padding-top: 0.625rem;
+  border-top: 1px solid var(--mc-border);
+}
+
+.dl-owner-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  min-height: 1.875rem;
+  padding: 0.1875rem 0.625rem;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--mc-muted);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.dl-owner-btn:hover:not(:disabled) {
+  color: var(--mc-amber);
+  border-color: var(--mc-amber);
+}
+
+.dl-owner-btn--danger:hover:not(:disabled) {
+  color: #fecaca;
+  border-color: rgb(248 113 113 / 0.5);
+  background: rgb(248 113 113 / 0.12);
+}
+
+.dl-owner-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 /* --- Dostępność ----------------------------------------------------------- */
 .dl-add-btn:focus-visible,
 .dl-secondary-btn:focus-visible,
@@ -549,6 +601,7 @@
 .dl-adv-select:focus-visible,
 .dl-clear-filters:focus-visible,
 .dl-bar-btn:focus-visible,
+.dl-owner-btn:focus-visible,
 .dl-card__main:focus-visible {
   outline: 2px solid var(--mc-amber);
   outline-offset: 2px;

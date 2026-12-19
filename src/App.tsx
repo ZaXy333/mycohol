@@ -23,6 +23,7 @@ import {
 } from './lib/bar';
 import {
   createRating,
+  deleteDrink,
   fetchDrinks,
   getCategoryLabel,
   toScoringDrink,
@@ -101,6 +102,9 @@ function App() {
     useState<RatingSessionContext | null>(null);
   const [editingRating, setEditingRating] = useState<EditingRatingState | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [editingDrink, setEditingDrink] = useState<DrinkRecord | null>(null);
+  const [deletingDrinkId, setDeletingDrinkId] = useState<string | null>(null);
+  const [drinkActionError, setDrinkActionError] = useState<string | null>(null);
   const [savingRating, setSavingRating] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -135,6 +139,9 @@ function App() {
         setRatingSessionContext(null);
         setEditingRating(null);
         setAddModalOpen(false);
+        setEditingDrink(null);
+        setDeletingDrinkId(null);
+        setDrinkActionError(null);
         setNotice(null);
         setSaveError(null);
       }
@@ -374,6 +381,7 @@ function App() {
         normalizedScore: rating.normalized_score,
         details: rating.details,
         comment: rating.comment,
+        createdAt: rating.created_at,
       },
     });
     setSaveError(null);
@@ -399,6 +407,7 @@ function App() {
         normalizedScore: rating.normalized_score,
         details: rating.details,
         comment: rating.comment,
+        createdAt: rating.created_at,
       },
     });
     setSaveError(null);
@@ -412,10 +421,60 @@ function App() {
     setSaveError(null);
   };
 
+  const handleOpenAddDrink = () => {
+    setEditingDrink(null);
+    setDrinkActionError(null);
+    setAddModalOpen(true);
+  };
+
+  const handleOpenEditDrink = (drink: DrinkRecord) => {
+    setEditingDrink(drink);
+    setDrinkActionError(null);
+    setAddModalOpen(true);
+  };
+
+  const handleCloseDrinkModal = () => {
+    setAddModalOpen(false);
+    setEditingDrink(null);
+  };
+
   const handleDrinkCreated = (created: DrinkRecord) => {
     setDrinks((prev) => [created, ...prev]);
     setAddModalOpen(false);
+    setEditingDrink(null);
     setNotice(`Dodano trunek „${formatDrinkLabel(created)}” do katalogu.`);
+  };
+
+  const handleDrinkUpdated = (updated: DrinkRecord) => {
+    setDrinks((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+    setBarItems((prev) =>
+      prev.map((item) =>
+        item.drink_id === updated.id ? { ...item, drink: updated } : item,
+      ),
+    );
+    setRatingsRefreshKey((prev) => prev + 1);
+    setAddModalOpen(false);
+    setEditingDrink(null);
+    setNotice(`Zaktualizowano trunek „${formatDrinkLabel(updated)}”.`);
+  };
+
+  const handleDeleteDrink = async (drink: DrinkRecord) => {
+    if (!session) return;
+    setDrinkActionError(null);
+    setDeletingDrinkId(drink.id);
+    try {
+      await deleteDrink(drink.id, session.user);
+      setDrinks((prev) => prev.filter((d) => d.id !== drink.id));
+      setBarItems((prev) => prev.filter((item) => item.drink_id !== drink.id));
+      setRatingsRefreshKey((prev) => prev + 1);
+      setNotice(`Usunięto trunek „${formatDrinkLabel(drink)}” z bazy.`);
+    } catch (err) {
+      setDrinkActionError(
+        err instanceof Error ? err.message : 'Nie udało się usunąć trunku.',
+      );
+    } finally {
+      setDeletingDrinkId(null);
+    }
   };
 
   const handleGroupsChanged = useCallback(() => {
@@ -619,13 +678,18 @@ function App() {
         ) : activeTab === 'base' ? (
           <DrinksList
             drinks={drinks}
+            currentUserId={session.user.id}
             loading={drinksLoading}
             error={drinksError}
+            actionError={drinkActionError}
+            deletingDrinkId={deletingDrinkId}
             barStatusByDrink={barStatusByDrink}
             barPendingIds={barPendingIds}
             onSelectDrink={handleSelectDrink}
+            onEditDrink={handleOpenEditDrink}
+            onDeleteDrink={handleDeleteDrink}
             onToggleBar={(drink) => void handleToggleBar(drink)}
-            onAddClick={() => setAddModalOpen(true)}
+            onAddClick={handleOpenAddDrink}
             onRetry={handleRetryDrinks}
           />
         ) : activeTab === 'ranking' ? (
@@ -648,7 +712,7 @@ function App() {
             onRateSession={handleRateSession}
             onEditSessionRating={handleEditSessionRating}
             onSelectDrink={handleSelectDrink}
-            onOpenAddDrink={() => setAddModalOpen(true)}
+            onOpenAddDrink={handleOpenAddDrink}
           />
         ) : activeTab === 'profile' ? (
           <ProfileView
@@ -683,9 +747,12 @@ function App() {
 
       {addModalOpen && (
         <AddDrinkModal
+          key={editingDrink?.id ?? 'new-drink'}
           user={session.user}
-          onClose={() => setAddModalOpen(false)}
+          editingDrink={editingDrink}
+          onClose={handleCloseDrinkModal}
           onCreated={handleDrinkCreated}
+          onUpdated={handleDrinkUpdated}
         />
       )}
     </div>

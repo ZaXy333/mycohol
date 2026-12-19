@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { Check, Copy, Pencil, Trash2, X } from 'lucide-react';
-import { deleteRating, getCategoryLabel, type DrinkRecord } from '../lib/drinks';
+import { Calendar, Check, Copy, Pencil, Plus, Tag, Trash2, X } from 'lucide-react';
+import {
+  deleteRating,
+  getCategoryLabel,
+  updateRatingDate,
+  type DrinkCategoryFilter,
+  type DrinkRecord,
+} from '../lib/drinks';
 import {
   fetchOrCreateProfile,
   updateUserProfile,
@@ -15,11 +21,32 @@ import {
   getRatingValueForMoney,
   type RatingRecord,
 } from '../lib/ratings';
+import {
+  MAX_PROFILE_TAGS,
+  PROFILE_TAG_CATEGORIES,
+  getTagKey,
+  parseProfileBio,
+  serializeProfileBio,
+  type ProfileTag,
+  type ProfileTagType,
+} from '../utils/profileTags';
 import { round } from '../utils/scoring';
 import ConfirmModal from './ConfirmModal';
+import PolishDatePicker from './PolishDatePicker';
 import '../styles/ProfileView.css';
 
 type HeatmapWeeks = 12 | 26 | 52;
+type RatingsSortOrder = 'newest' | 'oldest';
+
+const HISTORY_CATEGORIES: ReadonlyArray<{
+  value: DrinkCategoryFilter;
+  label: string;
+}> = [
+  { value: 'all', label: 'Wszystkie' },
+  { value: 'beer', label: 'Piwo' },
+  { value: 'whisky', label: 'Whisky' },
+  { value: 'wine', label: 'Wino' },
+];
 
 const BUY_AGAIN_LABELS: Record<string, string> = {
   yes: 'Kupię ponownie: Tak',
@@ -62,7 +89,7 @@ const toLocalDayKey = (date: Date): string =>
   `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 
 const formatDisplayDate = (date: Date): string =>
-  `${pad2(date.getDate())}.${pad2(date.getMonth() + 1)}.${date.getFullYear()}`;
+  `${pad2(date.getDate())}-${pad2(date.getMonth() + 1)}-${date.getFullYear()}`;
 
 const formatIsoDate = (iso: string): string => {
   const d = new Date(iso);
@@ -190,6 +217,8 @@ const ProfileView = ({
 }: ProfileViewProps) => {
   const usernameId = useId();
   const bioId = useId();
+  const customTagId = useId();
+  const historySortId = useId();
 
   const [profile, setProfile] = useState<ProfileRecord | null>(null);
   const [ratings, setRatings] = useState<RatingRecord[]>([]);
@@ -204,7 +233,18 @@ const ProfileView = ({
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileSaved, setProfileSaved] = useState(false);
 
+  const [editingTags, setEditingTags] = useState(false);
+  const [draftTags, setDraftTags] = useState<ProfileTag[]>([]);
+  const [activeTagType, setActiveTagType] = useState<ProfileTagType>('alcohol');
+  const [customTagInput, setCustomTagInput] = useState('');
+  const [savingTags, setSavingTags] = useState(false);
+  const [tagsError, setTagsError] = useState<string | null>(null);
+
   const [weeksRange, setWeeksRange] = useState<HeatmapWeeks>(26);
+  const [historyCategory, setHistoryCategory] = useState<DrinkCategoryFilter>('all');
+  const [historySort, setHistorySort] = useState<RatingsSortOrder>('newest');
+  const [editingDateId, setEditingDateId] = useState<string | null>(null);
+  const [savingDateId, setSavingDateId] = useState<string | null>(null);
   const [copiedRatingId, setCopiedRatingId] = useState<string | null>(null);
   const [pendingDeleteRating, setPendingDeleteRating] = useState<RatingRecord | null>(
     null,
@@ -245,11 +285,17 @@ const ProfileView = ({
     setRetryTick((prev) => prev + 1);
   }, []);
 
+  const { bioText, tags: profileTags } = useMemo(
+    () => parseProfileBio(profile?.bio),
+    [profile?.bio],
+  );
+
   const openEdit = () => {
     setDraftUsername(profile?.username ?? '');
-    setDraftBio(profile?.bio ?? '');
+    setDraftBio(bioText);
     setProfileError(null);
     setProfileSaved(false);
+    setEditingTags(false);
     setEditing(true);
   };
 
@@ -272,7 +318,7 @@ const ProfileView = ({
     try {
       const updated = await updateUserProfile(user.id, {
         username: draftUsername,
-        bio: draftBio,
+        bio: serializeProfileBio(draftBio, profileTags),
         avatar_url: profile?.avatar_url ?? null,
       });
       setProfile(updated);
@@ -285,6 +331,83 @@ const ProfileView = ({
       );
     } finally {
       setSavingProfile(false);
+    }
+  };
+
+  const openTagsEditor = () => {
+    setDraftTags(profileTags);
+    setCustomTagInput('');
+    setTagsError(null);
+    setProfileSaved(false);
+    setEditing(false);
+    setEditingTags(true);
+  };
+
+  const cancelTagsEditor = () => {
+    setEditingTags(false);
+    setTagsError(null);
+    setCustomTagInput('');
+  };
+
+  const toggleDraftTag = (type: ProfileTagType, label: string) => {
+    const clean = label.trim().slice(0, 32);
+    if (!clean) return;
+    const candidate: ProfileTag = { type, label: clean };
+    const key = getTagKey(candidate);
+
+    setTagsError(null);
+    setDraftTags((prev) => {
+      if (prev.some((t) => getTagKey(t) === key)) {
+        return prev.filter((t) => getTagKey(t) !== key);
+      }
+      if (prev.length >= MAX_PROFILE_TAGS) {
+        setTagsError(`Możesz wybrać maksymalnie ${MAX_PROFILE_TAGS} tagów.`);
+        return prev;
+      }
+      return [...prev, candidate];
+    });
+  };
+
+  const handleAddCustomTag = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const clean = customTagInput.trim().slice(0, 32);
+    if (!clean) return;
+    const candidate: ProfileTag = { type: activeTagType, label: clean };
+    const key = getTagKey(candidate);
+
+    if (draftTags.some((t) => getTagKey(t) === key)) {
+      setCustomTagInput('');
+      return;
+    }
+    if (draftTags.length >= MAX_PROFILE_TAGS) {
+      setTagsError(`Możesz wybrać maksymalnie ${MAX_PROFILE_TAGS} tagów.`);
+      return;
+    }
+
+    setTagsError(null);
+    setDraftTags((prev) => [...prev, candidate]);
+    setCustomTagInput('');
+  };
+
+  const handleSaveTags = async () => {
+    setTagsError(null);
+    setSavingTags(true);
+    try {
+      const updated = await updateUserProfile(user.id, {
+        username: profile?.username || 'Degustator',
+        bio: serializeProfileBio(bioText, draftTags),
+        avatar_url: profile?.avatar_url ?? null,
+      });
+      setProfile(updated);
+      onProfileUpdated?.(updated);
+      setEditingTags(false);
+      setProfileSaved(true);
+    } catch (err) {
+      setTagsError(
+        err instanceof Error ? err.message : 'Nie udało się zapisać tagów.',
+      );
+    } finally {
+      setSavingTags(false);
     }
   };
 
@@ -317,6 +440,30 @@ const ProfileView = ({
       setDeletingRatingId(null);
     }
   }, [pendingDeleteRating, user, onRatingsChanged]);
+
+  const handleQuickDateChange = useCallback(
+    async (ratingId: string, nextIsoDay: string) => {
+      setActionError(null);
+      setSavingDateId(ratingId);
+      try {
+        const savedIso = await updateRatingDate(ratingId, nextIsoDay, user);
+        setRatings((prev) =>
+          prev.map((item) =>
+            item.id === ratingId ? { ...item, created_at: savedIso } : item,
+          ),
+        );
+        setEditingDateId(null);
+        onRatingsChanged();
+      } catch (err) {
+        setActionError(
+          err instanceof Error ? err.message : 'Nie udało się zmienić daty oceny.',
+        );
+      } finally {
+        setSavingDateId(null);
+      }
+    },
+    [user, onRatingsChanged],
+  );
 
   const stats = useMemo(() => {
     const total = ratings.length;
@@ -351,6 +498,37 @@ const ProfileView = ({
     [stats.countsByDay, weeksRange],
   );
 
+  const historyCounts = useMemo(() => {
+    const map: Record<DrinkCategoryFilter, number> = {
+      all: ratings.length,
+      beer: 0,
+      whisky: 0,
+      wine: 0,
+    };
+    for (const r of ratings) {
+      const cat = r.drink?.category.toLowerCase();
+      if (cat === 'beer' || cat === 'whisky' || cat === 'wine') {
+        map[cat] += 1;
+      }
+    }
+    return map;
+  }, [ratings]);
+
+  const visibleRatings = useMemo(() => {
+    const filtered =
+      historyCategory === 'all'
+        ? ratings
+        : ratings.filter(
+            (r) => r.drink?.category.toLowerCase() === historyCategory,
+          );
+
+    return [...filtered].sort((a, b) => {
+      const ta = new Date(a.created_at).getTime() || 0;
+      const tb = new Date(b.created_at).getTime() || 0;
+      return historySort === 'newest' ? tb - ta : ta - tb;
+    });
+  }, [ratings, historyCategory, historySort]);
+
   if (loading) {
     return (
       <div className="pv-state" role="status" aria-live="polite">
@@ -372,6 +550,10 @@ const ProfileView = ({
 
   const displayName = profile?.username || 'Degustator';
   const initials = displayName.slice(0, 2).toUpperCase();
+  const activeTagCategory =
+    PROFILE_TAG_CATEGORIES.find((cat) => cat.type === activeTagType) ??
+    PROFILE_TAG_CATEGORIES[0];
+  const draftTagKeys = new Set(draftTags.map(getTagKey));
 
   return (
     <section className="pv" aria-labelledby="pv-heading">
@@ -394,8 +576,8 @@ const ProfileView = ({
             <h1 id="pv-heading" className="pv-username">
               {displayName}
             </h1>
-            {profile?.bio ? (
-              <p className="pv-bio">{profile.bio}</p>
+            {bioText ? (
+              <p className="pv-bio">{bioText}</p>
             ) : (
               <p className="pv-bio pv-bio--empty">
                 Brak opisu — dodaj krótki opis swoich ulubionych trunków.
@@ -403,19 +585,197 @@ const ProfileView = ({
             )}
           </div>
 
-          {!editing && (
-            <button
-              type="button"
-              className="pv-btn pv-btn--secondary"
-              onClick={openEdit}
-            >
-              <Pencil size={15} aria-hidden="true" />
-              <span>Edytuj profil</span>
-            </button>
+          {!editing && !editingTags && (
+            <div className="pv-profile__actions">
+              <button
+                type="button"
+                className="pv-btn pv-btn--secondary"
+                onClick={openTagsEditor}
+              >
+                <Tag size={15} aria-hidden="true" />
+                <span>{profileTags.length > 0 ? 'Edytuj tagi' : 'Dodaj tagi'}</span>
+              </button>
+              <button
+                type="button"
+                className="pv-btn pv-btn--secondary"
+                onClick={openEdit}
+              >
+                <Pencil size={15} aria-hidden="true" />
+                <span>Edytuj profil</span>
+              </button>
+            </div>
           )}
         </div>
 
-        {profileSaved && !editing && (
+        {/* --- Kolorowe tagi upodobań ---------------------------------------- */}
+        {!editingTags && (
+          <div className="pv-taste-tags">
+            {profileTags.length > 0 ? (
+              <>
+                <ul className="pv-taste-tags__list" aria-label="Upodobania smakowe">
+                  {profileTags.map((tag) => (
+                    <li
+                      key={getTagKey(tag)}
+                      className={`pv-taste-tag pv-taste-tag--${tag.type}`}
+                    >
+                      <span className="pv-taste-tag__dot" aria-hidden="true" />
+                      <span>{tag.label}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="pv-taste-legend" aria-hidden="true">
+                  {PROFILE_TAG_CATEGORIES.map((cat) => (
+                    <span key={cat.type} className="pv-taste-legend__item">
+                      <span
+                        className={`pv-taste-legend__dot pv-taste-legend__dot--${cat.type}`}
+                      />
+                      <span>{cat.label}</span>
+                    </span>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p className="pv-taste-tags__empty">
+                Brak tagów upodobań — kliknij „Dodaj tagi”, aby pokazać jakie alkohole,
+                smaki i nuty lubisz najbardziej.
+              </p>
+            )}
+          </div>
+        )}
+
+        {editingTags && (
+          <div className="pv-tags-editor">
+            <div className="pv-tags-editor__head">
+              <div>
+                <h2 className="pv-tags-editor__title">Tagi upodobań</h2>
+                <p className="pv-tags-editor__sub">
+                  Wybierz gotowe propozycje lub dopisz własne ({draftTags.length} /{' '}
+                  {MAX_PROFILE_TAGS}). Każdy typ ma własny kolor.
+                </p>
+              </div>
+            </div>
+
+            {draftTags.length > 0 && (
+              <ul className="pv-taste-tags__list" aria-label="Wybrane tagi">
+                {draftTags.map((tag) => (
+                  <li key={getTagKey(tag)}>
+                    <button
+                      type="button"
+                      className={`pv-taste-tag pv-taste-tag--${tag.type} pv-taste-tag--removable`}
+                      onClick={() => toggleDraftTag(tag.type, tag.label)}
+                      aria-label={`Usuń tag: ${tag.label}`}
+                    >
+                      <span className="pv-taste-tag__dot" aria-hidden="true" />
+                      <span>{tag.label}</span>
+                      <X size={12} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="pv-tag-cats" role="tablist" aria-label="Kategoria tagów">
+              {PROFILE_TAG_CATEGORIES.map((cat) => {
+                const isActive = activeTagType === cat.type;
+                return (
+                  <button
+                    key={cat.type}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    className={`pv-tag-cat pv-tag-cat--${cat.type}${
+                      isActive ? ' is-active' : ''
+                    }`}
+                    onClick={() => setActiveTagType(cat.type)}
+                  >
+                    <span
+                      className={`pv-taste-legend__dot pv-taste-legend__dot--${cat.type}`}
+                      aria-hidden="true"
+                    />
+                    <span>{cat.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <ul className="pv-tag-presets" aria-label={`Propozycje: ${activeTagCategory.label}`}>
+              {activeTagCategory.presets.map((preset) => {
+                const selected = draftTagKeys.has(
+                  getTagKey({ type: activeTagType, label: preset }),
+                );
+                return (
+                  <li key={preset}>
+                    <button
+                      type="button"
+                      className={`pv-preset-btn pv-preset-btn--${activeTagType}${
+                        selected ? ' is-selected' : ''
+                      }`}
+                      aria-pressed={selected}
+                      onClick={() => toggleDraftTag(activeTagType, preset)}
+                    >
+                      {selected && <Check size={12} aria-hidden="true" />}
+                      <span>{preset}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+
+            <form className="pv-custom-tag-form" onSubmit={handleAddCustomTag}>
+              <label htmlFor={customTagId} className="pv-sr-only">
+                Dodaj własny tag w kategorii {activeTagCategory.label}
+              </label>
+              <input
+                id={customTagId}
+                type="text"
+                className="pv-input pv-custom-tag-input"
+                maxLength={32}
+                placeholder={`Własny tag (${activeTagCategory.placeholder})`}
+                value={customTagInput}
+                onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                  setCustomTagInput(e.target.value)
+                }
+                disabled={savingTags}
+              />
+              <button
+                type="submit"
+                className="pv-btn pv-btn--secondary"
+                disabled={savingTags || !customTagInput.trim()}
+              >
+                <Plus size={15} aria-hidden="true" />
+                <span>Dodaj</span>
+              </button>
+            </form>
+
+            {tagsError && (
+              <p className="pv-banner pv-banner--error" role="alert">
+                {tagsError}
+              </p>
+            )}
+
+            <div className="pv-edit-actions">
+              <button
+                type="button"
+                className="pv-btn pv-btn--secondary"
+                onClick={cancelTagsEditor}
+                disabled={savingTags}
+              >
+                <X size={15} aria-hidden="true" />
+                <span>Anuluj</span>
+              </button>
+              <button
+                type="button"
+                className="pv-btn pv-btn--primary"
+                onClick={() => void handleSaveTags()}
+                disabled={savingTags}
+              >
+                {savingTags ? 'Zapisywanie…' : 'Zapisz tagi'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {profileSaved && !editing && !editingTags && (
           <p className="pv-banner pv-banner--success" role="status">
             Zapisano zmiany w profilu.
           </p>
@@ -589,10 +949,51 @@ const ProfileView = ({
               Moje ostatnie oceny
             </h2>
             <p className="pv-section-sub">
-              Możesz edytować, usunąć lub skopiować dowolny wiersz w formacie TSV do Excela.
+              Najedź i kliknij datę, aby szybko ją zmienić, albo skopiuj wiersz do Excela.
             </p>
           </div>
         </div>
+
+        {ratings.length > 0 && (
+          <div className="pv-history-controls">
+            <div className="pv-history-filters" role="group" aria-label="Filtruj oceny po kategorii">
+              {HISTORY_CATEGORIES.map((cat) => {
+                const active = historyCategory === cat.value;
+                return (
+                  <button
+                    key={cat.value}
+                    type="button"
+                    className={`pv-history-filter-btn${active ? ' is-active' : ''}`}
+                    aria-pressed={active}
+                    onClick={() => setHistoryCategory(cat.value)}
+                  >
+                    <span>{cat.label}</span>
+                    <span className="pv-history-filter-btn__count">
+                      {historyCounts[cat.value]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="pv-history-sort">
+              <label htmlFor={historySortId} className="pv-history-sort__label">
+                Sortuj:
+              </label>
+              <select
+                id={historySortId}
+                className="pv-history-sort__select"
+                value={historySort}
+                onChange={(e: ChangeEvent<HTMLSelectElement>) =>
+                  setHistorySort(e.target.value as RatingsSortOrder)
+                }
+              >
+                <option value="newest">Od najnowszych</option>
+                <option value="oldest">Od najstarszych</option>
+              </select>
+            </div>
+          </div>
+        )}
 
         {actionError && (
           <p className="pv-banner pv-banner--error" role="alert">
@@ -606,9 +1007,22 @@ const ProfileView = ({
               Nie masz jeszcze żadnych ocen. Wybierz trunek w zakładce Baza i dodaj pierwszą ocenę.
             </p>
           </div>
+        ) : visibleRatings.length === 0 ? (
+          <div className="pv-state">
+            <p className="pv-state__text">
+              Brak ocen w wybranej kategorii.
+            </p>
+            <button
+              type="button"
+              className="pv-btn pv-btn--secondary"
+              onClick={() => setHistoryCategory('all')}
+            >
+              Pokaż wszystkie
+            </button>
+          </div>
         ) : (
           <ul className="pv-ratings-list">
-            {ratings.map((rating) => {
+            {visibleRatings.map((rating) => {
               const drink = rating.drink;
               const notes = getRatingNotes(rating);
               const vfm = getRatingValueForMoney(rating);
@@ -622,6 +1036,12 @@ const ProfileView = ({
                 typeof rating.details.would_buy_again === 'string'
                   ? rating.details.would_buy_again
                   : null;
+              const isEditingDate = editingDateId === rating.id;
+              const isSavingDate = savingDateId === rating.id;
+              const ratingDateObj = new Date(rating.created_at);
+              const isoDay = Number.isNaN(ratingDateObj.getTime())
+                ? ''
+                : toLocalDayKey(ratingDateObj);
 
               return (
                 <li key={rating.id} className="pv-rating-card">
@@ -638,7 +1058,39 @@ const ProfileView = ({
                         <span className="pv-pill">
                           {rating.mode === 'pro' ? 'Tryb Pro' : 'Tryb Prosty'}
                         </span>
-                        <span className="pv-pill">{formatIsoDate(rating.created_at)}</span>
+                        {isEditingDate ? (
+                          <div className="pv-inline-date">
+                            <PolishDatePicker
+                              value={isoDay}
+                              defaultOpen
+                              disabled={isSavingDate}
+                              onChange={(nextIso) =>
+                                void handleQuickDateChange(rating.id, nextIso)
+                              }
+                              onClose={() => setEditingDateId(null)}
+                            />
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="pv-date-pill"
+                            title="Kliknij, aby zmienić datę oceny"
+                            disabled={isSavingDate}
+                            onClick={() => setEditingDateId(rating.id)}
+                          >
+                            <Calendar
+                              size={12}
+                              className="pv-date-pill__icon"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {isSavingDate
+                                ? 'Zapisywanie…'
+                                : formatIsoDate(rating.created_at)}
+                            </span>
+                            <span className="pv-date-pill__hint">Zmień</span>
+                          </button>
+                        )}
                         {servingStyle && <span className="pv-pill">{servingStyle}</span>}
                         {wouldBuyAgain && BUY_AGAIN_LABELS[wouldBuyAgain] && (
                           <span className="pv-pill">

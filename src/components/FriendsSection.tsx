@@ -31,6 +31,11 @@ import {
   getRatingValueForMoney,
   type RatingRecord,
 } from '../lib/ratings';
+import {
+  PROFILE_TAG_CATEGORIES,
+  getTagKey,
+  parseProfileBio,
+} from '../utils/profileTags';
 import { round } from '../utils/scoring';
 import ConfirmModal from './ConfirmModal';
 import '../styles/FriendsSection.css';
@@ -44,11 +49,9 @@ const BUY_AGAIN_LABELS: Record<string, string> = {
 const formatDate = (iso: string): string => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('pl-PL', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  });
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  return `${dd}-${mm}-${d.getFullYear()}`;
 };
 
 const pluralizeRatings = (count: number): string => {
@@ -334,6 +337,9 @@ const FriendsSection = ({
   /* ------------------------------------------------------------------------ */
   if (selectedFriend) {
     const friendStats = statsByUser.get(selectedFriend.id);
+    const { bioText: friendBio, tags: friendTags } = parseProfileBio(
+      selectedFriend.bio,
+    );
 
     return (
       <div className="fs">
@@ -348,28 +354,55 @@ const FriendsSection = ({
           </button>
         </div>
 
-        <header className="fs-card fs-friend-hero">
-          <ProfileAvatar profile={selectedFriend} />
-          <div className="fs-friend-hero__info">
-            <h2 className="fs-friend-hero__name">{selectedFriend.username}</h2>
-            {selectedFriend.bio && (
-              <p className="fs-friend-hero__bio">{selectedFriend.bio}</p>
-            )}
-            <div className="fs-friend-hero__meta">
-              <span>{pluralizeRatings(friendStats?.count ?? friendRatings.length)}</span>
-              {friendStats?.avgScore !== null && friendStats?.avgScore !== undefined && (
-                <span>
-                  Średnia:{' '}
-                  <strong>
-                    {friendStats.avgScore.toLocaleString('pl-PL', {
-                      maximumFractionDigits: 1,
-                    })}{' '}
-                    / 100
-                  </strong>
-                </span>
-              )}
+        <header className="fs-card fs-friend-hero-card">
+          <div className="fs-friend-hero">
+            <ProfileAvatar profile={selectedFriend} />
+            <div className="fs-friend-hero__info">
+              <h2 className="fs-friend-hero__name">{selectedFriend.username}</h2>
+              {friendBio && <p className="fs-friend-hero__bio">{friendBio}</p>}
+              <div className="fs-friend-hero__meta">
+                <span>{pluralizeRatings(friendStats?.count ?? friendRatings.length)}</span>
+                {friendStats?.avgScore !== null &&
+                  friendStats?.avgScore !== undefined && (
+                    <span>
+                      Średnia:{' '}
+                      <strong>
+                        {friendStats.avgScore.toLocaleString('pl-PL', {
+                          maximumFractionDigits: 1,
+                        })}{' '}
+                        / 100
+                      </strong>
+                    </span>
+                  )}
+              </div>
             </div>
           </div>
+
+          {friendTags.length > 0 && (
+            <div className="fs-taste-tags">
+              <ul className="fs-taste-tags__list" aria-label="Upodobania smakowe znajomego">
+                {friendTags.map((tag) => (
+                  <li
+                    key={getTagKey(tag)}
+                    className={`fs-taste-tag fs-taste-tag--${tag.type}`}
+                  >
+                    <span className="fs-taste-tag__dot" aria-hidden="true" />
+                    <span>{tag.label}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="fs-taste-legend" aria-hidden="true">
+                {PROFILE_TAG_CATEGORIES.map((cat) => (
+                  <span key={cat.type} className="fs-taste-legend__item">
+                    <span
+                      className={`fs-taste-legend__dot fs-taste-legend__dot--${cat.type}`}
+                    />
+                    <span>{cat.label}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </header>
 
         <section className="fs-section" aria-labelledby="fs-fr-heading">
@@ -572,6 +605,7 @@ const FriendsSection = ({
                   const rel = relationByUserId.get(profile.id);
                   const isBusy =
                     busyId === profile.id || busyId === rel?.friendship.id;
+                  const { bioText } = parseProfileBio(profile.bio);
 
                   return (
                     <li key={profile.id} className="fs-user-row">
@@ -581,8 +615,8 @@ const FriendsSection = ({
                           <span className="fs-user-row__name">
                             {profile.username}
                           </span>
-                          {profile.bio && (
-                            <span className="fs-user-row__bio">{profile.bio}</span>
+                          {bioText && (
+                            <span className="fs-user-row__bio">{bioText}</span>
                           )}
                         </div>
                       </div>
@@ -667,6 +701,7 @@ const FriendsSection = ({
               <ul className="fs-list">
                 {bundle.incoming.map((item) => {
                   const isBusy = busyId === item.id;
+                  const { bioText } = parseProfileBio(item.friend.bio);
                   return (
                     <li key={item.id} className="fs-card fs-request-card">
                       <div className="fs-user-row__main">
@@ -675,10 +710,8 @@ const FriendsSection = ({
                           <span className="fs-user-row__name">
                             {item.friend.username}
                           </span>
-                          {item.friend.bio && (
-                            <span className="fs-user-row__bio">
-                              {item.friend.bio}
-                            </span>
+                          {bioText && (
+                            <span className="fs-user-row__bio">{bioText}</span>
                           )}
                         </div>
                       </div>
@@ -734,6 +767,9 @@ const FriendsSection = ({
                 {bundle.friends.map((item) => {
                   const stats = statsByUser.get(item.friend.id);
                   const isBusy = busyId === item.id;
+                  const { bioText, tags: friendTags } = parseProfileBio(
+                    item.friend.bio,
+                  );
 
                   return (
                     <li key={item.id} className="fs-friend-item">
@@ -749,10 +785,8 @@ const FriendsSection = ({
                               <h3 className="fs-friend-card__name">
                                 {item.friend.username}
                               </h3>
-                              {item.friend.bio ? (
-                                <p className="fs-friend-card__bio">
-                                  {item.friend.bio}
-                                </p>
+                              {bioText ? (
+                                <p className="fs-friend-card__bio">{bioText}</p>
                               ) : (
                                 <p className="fs-friend-card__bio fs-friend-card__bio--empty">
                                   Brak opisu
@@ -760,6 +794,28 @@ const FriendsSection = ({
                               )}
                             </div>
                           </div>
+
+                          {friendTags.length > 0 && (
+                            <div className="fs-taste-tags__list">
+                              {friendTags.slice(0, 5).map((tag) => (
+                                <span
+                                  key={getTagKey(tag)}
+                                  className={`fs-taste-tag fs-taste-tag--compact fs-taste-tag--${tag.type}`}
+                                >
+                                  <span
+                                    className="fs-taste-tag__dot"
+                                    aria-hidden="true"
+                                  />
+                                  <span>{tag.label}</span>
+                                </span>
+                              ))}
+                              {friendTags.length > 5 && (
+                                <span className="fs-pill">
+                                  +{friendTags.length - 5}
+                                </span>
+                              )}
+                            </div>
+                          )}
 
                           <div className="fs-friend-card__stats">
                             <div className="fs-stat">

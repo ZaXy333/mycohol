@@ -35,6 +35,7 @@ import {
 import { round } from '../utils/scoring';
 import ConfirmModal from './ConfirmModal';
 import FriendsSection from './FriendsSection';
+import PolishDatePicker from './PolishDatePicker';
 import '../styles/GroupsView.css';
 
 type GroupsSubTab = 'groups' | 'friends';
@@ -54,14 +55,12 @@ const todayIsoDate = (): string => {
 
 const formatPolishDate = (raw: string): string => {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
-  if (match) return `${match[3]}.${match[2]}.${match[1]}`;
+  if (match) return `${match[3]}-${match[2]}-${match[1]}`;
   const d = new Date(raw);
   if (Number.isNaN(d.getTime())) return raw;
-  return d.toLocaleDateString('pl-PL', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  });
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  return `${dd}-${mm}-${d.getFullYear()}`;
 };
 
 const pluralizeMembers = (count: number): string => {
@@ -972,14 +971,10 @@ const GroupsView = ({
                     <label htmlFor={`${formId}-date`} className="gv-label">
                       Data degustacji
                     </label>
-                    <input
+                    <PolishDatePicker
                       id={`${formId}-date`}
-                      type="date"
-                      className="gv-input"
                       value={sessionDate}
-                      onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                        setSessionDate(e.target.value)
-                      }
+                      onChange={setSessionDate}
                       disabled={modalSaving}
                     />
                   </div>

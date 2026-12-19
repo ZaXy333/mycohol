@@ -98,6 +98,273 @@
   font-style: italic;
 }
 
+.pv-profile__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.pv-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* --- Kolorowe tagi upodobań na profilu ------------------------------------ */
+.pv-taste-tags {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  padding-top: 0.875rem;
+  border-top: 1px solid var(--mc-border);
+}
+
+.pv-taste-tags__empty {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--mc-muted);
+}
+
+.pv-taste-tags__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pv-taste-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.6875rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+
+.pv-taste-tag--removable {
+  cursor: pointer;
+  transition: filter 0.14s ease;
+}
+
+.pv-taste-tag--removable:hover {
+  filter: brightness(1.12);
+}
+
+.pv-taste-tag__dot,
+.pv-taste-legend__dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+}
+
+/* 4 wyraźne kolory kategorii */
+.pv-taste-tag--alcohol {
+  color: #fde68a;
+  background: rgb(245 158 11 / 0.16);
+  border-color: rgb(245 158 11 / 0.45);
+}
+
+.pv-taste-tag--alcohol .pv-taste-tag__dot,
+.pv-taste-legend__dot--alcohol {
+  background: #f59e0b;
+}
+
+.pv-taste-tag--taste {
+  color: #fecdd3;
+  background: rgb(244 63 94 / 0.16);
+  border-color: rgb(244 63 94 / 0.45);
+}
+
+.pv-taste-tag--taste .pv-taste-tag__dot,
+.pv-taste-legend__dot--taste {
+  background: #f43f5e;
+}
+
+.pv-taste-tag--notes {
+  color: #a7f3d0;
+  background: rgb(16 185 129 / 0.16);
+  border-color: rgb(16 185 129 / 0.45);
+}
+
+.pv-taste-tag--notes .pv-taste-tag__dot,
+.pv-taste-legend__dot--notes {
+  background: #10b981;
+}
+
+.pv-taste-tag--style {
+  color: #bae6fd;
+  background: rgb(56 189 248 / 0.16);
+  border-color: rgb(56 189 248 / 0.45);
+}
+
+.pv-taste-tag--style .pv-taste-tag__dot,
+.pv-taste-legend__dot--style {
+  background: #38bdf8;
+}
+
+.pv-taste-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 0.875rem;
+  font-size: 0.725rem;
+  color: var(--mc-muted);
+}
+
+.pv-taste-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+}
+
+/* --- Edytor tagów upodobań ------------------------------------------------ */
+.pv-tags-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--mc-border);
+}
+
+.pv-tags-editor__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--mc-text);
+}
+
+.pv-tags-editor__sub {
+  margin: 0.125rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--mc-muted);
+}
+
+.pv-tag-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.pv-tag-cat {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+  min-height: 2.25rem;
+  padding: 0.3125rem 0.75rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--mc-muted);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.pv-tag-cat:hover {
+  color: var(--mc-text);
+}
+
+.pv-tag-cat--alcohol.is-active {
+  color: #fde68a;
+  background: rgb(245 158 11 / 0.18);
+  border-color: #f59e0b;
+}
+
+.pv-tag-cat--taste.is-active {
+  color: #fecdd3;
+  background: rgb(244 63 94 / 0.18);
+  border-color: #f43f5e;
+}
+
+.pv-tag-cat--notes.is-active {
+  color: #a7f3d0;
+  background: rgb(16 185 129 / 0.18);
+  border-color: #10b981;
+}
+
+.pv-tag-cat--style.is-active {
+  color: #bae6fd;
+  background: rgb(56 189 248 / 0.18);
+  border-color: #38bdf8;
+}
+
+.pv-tag-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pv-preset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  min-height: 2.125rem;
+  padding: 0.25rem 0.75rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  color: var(--mc-text);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.pv-preset-btn--alcohol:hover,
+.pv-preset-btn--alcohol.is-selected {
+  color: #fde68a;
+  background: rgb(245 158 11 / 0.2);
+  border-color: #f59e0b;
+}
+
+.pv-preset-btn--taste:hover,
+.pv-preset-btn--taste.is-selected {
+  color: #fecdd3;
+  background: rgb(244 63 94 / 0.2);
+  border-color: #f43f5e;
+}
+
+.pv-preset-btn--notes:hover,
+.pv-preset-btn--notes.is-selected {
+  color: #a7f3d0;
+  background: rgb(16 185 129 / 0.2);
+  border-color: #10b981;
+}
+
+.pv-preset-btn--style:hover,
+.pv-preset-btn--style.is-selected {
+  color: #bae6fd;
+  background: rgb(56 189 248 / 0.2);
+  border-color: #38bdf8;
+}
+
+.pv-custom-tag-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.pv-custom-tag-input {
+  flex: 1;
+  min-width: 12rem;
+}
+
 /* --- Przyciski profilu ---------------------------------------------------- */
 .pv-btn {
   display: inline-flex;
@@ -409,6 +676,90 @@
   gap: 0.875rem;
 }
 
+.pv-history-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+@media (min-width: 720px) {
+  .pv-history-controls {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+.pv-history-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.pv-history-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+  min-height: 2.25rem;
+  padding: 0.3125rem 0.8125rem;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--mc-muted);
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.pv-history-filter-btn:hover {
+  color: var(--mc-text);
+  border-color: color-mix(in srgb, var(--mc-amber) 45%, var(--mc-border));
+}
+
+.pv-history-filter-btn.is-active {
+  color: #1a1206;
+  background: linear-gradient(135deg, var(--mc-amber), var(--mc-amber-deep));
+  border-color: transparent;
+}
+
+.pv-history-filter-btn__count {
+  padding: 0.0625rem 0.4375rem;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+}
+
+.pv-history-filter-btn.is-active .pv-history-filter-btn__count {
+  background: rgb(26 18 6 / 0.18);
+}
+
+.pv-history-sort {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pv-history-sort__label {
+  font-size: 0.875rem;
+  color: var(--mc-muted);
+  white-space: nowrap;
+}
+
+.pv-history-sort__select {
+  min-height: 2.25rem;
+  padding: 0.3125rem 0.75rem;
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--mc-text);
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
 .pv-ratings-list {
   display: flex;
   flex-direction: column;
@@ -486,6 +837,66 @@
   background: var(--mc-surface-2);
   border: 1px solid var(--mc-border);
   border-radius: 999px;
+}
+
+.pv-date-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  padding: 0.125rem 0.5625rem;
+  font: inherit;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-muted);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.pv-date-pill__icon {
+  flex: none;
+  opacity: 0.75;
+}
+
+.pv-date-pill__hint {
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  font-weight: 600;
+  color: var(--mc-amber);
+  white-space: nowrap;
+  transition: max-width 0.18s ease, opacity 0.18s ease, margin-left 0.18s ease;
+}
+
+.pv-date-pill:hover:not(:disabled),
+.pv-date-pill:focus-visible {
+  color: var(--mc-text);
+  border-color: var(--mc-amber);
+  background: color-mix(in srgb, var(--mc-amber) 12%, var(--mc-surface-2));
+}
+
+.pv-date-pill:hover:not(:disabled) .pv-date-pill__icon,
+.pv-date-pill:focus-visible .pv-date-pill__icon {
+  color: var(--mc-amber);
+  opacity: 1;
+}
+
+.pv-date-pill:hover:not(:disabled) .pv-date-pill__hint,
+.pv-date-pill:focus-visible .pv-date-pill__hint {
+  max-width: 4rem;
+  opacity: 1;
+  margin-left: 0.125rem;
+}
+
+.pv-date-pill:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.pv-inline-date {
+  width: 11.5rem;
 }
 
 .pv-drink-link {
@@ -644,7 +1055,13 @@
 .pv-btn:focus-visible,
 .pv-input:focus-visible,
 .pv-textarea:focus-visible,
+.pv-taste-tag--removable:focus-visible,
+.pv-tag-cat:focus-visible,
+.pv-preset-btn:focus-visible,
 .pv-range-switch__btn:focus-visible,
+.pv-history-filter-btn:focus-visible,
+.pv-history-sort__select:focus-visible,
+.pv-date-pill:focus-visible,
 .pv-drink-link:focus-visible,
 .pv-copy-btn:focus-visible {
   outline: 2px solid var(--mc-amber);
@@ -653,6 +1070,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .pv-btn,
+  .pv-history-filter-btn,
+  .pv-date-pill,
+  .pv-date-pill__hint,
   .pv-drink-link__name,
   .pv-copy-btn {
     transition: none;

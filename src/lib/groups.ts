@@ -418,7 +418,6 @@ export const updateGroupSettings = async (
     .from('groups')
     .update(patch)
     .eq('id', groupId)
-    .eq('created_by', currentUser.id)
     .select(GROUPS_SELECT)
     .maybeSingle();
 
@@ -427,7 +426,7 @@ export const updateGroupSettings = async (
   }
   if (!data) {
     throw new Error(
-      'Nie udało się zapisać ustawień grupy (brak uprawnień lub polityki UPDATE RLS).',
+      'Nie udało się zapisać zmian w grupie (sprawdź uprawnienia lub politykę UPDATE RLS tabeli groups w Supabase).',
     );
   }
 

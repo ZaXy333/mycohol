@@ -14,7 +14,6 @@ import {
   Play,
   Plus,
   Search,
-  Settings,
   Shuffle,
   Star,
   Trash2,
@@ -91,7 +90,7 @@ const GROUP_CATEGORY_OPTIONS: ReadonlyArray<{
   value: GroupDefaultCategory;
   label: string;
 }> = [
-  { value: null, label: 'Dowolna' },
+  { value: null, label: 'Dowolne trunki' },
   { value: 'beer', label: 'Piwo' },
   { value: 'whisky', label: 'Whisky' },
   { value: 'wine', label: 'Wino' },
@@ -102,9 +101,9 @@ const GROUP_MODE_OPTIONS: ReadonlyArray<{
   value: GroupDefaultMode;
   label: string;
 }> = [
-  { value: null, label: 'Dowolny' },
-  { value: 'simple', label: 'Tylko tryb prosty' },
-  { value: 'pro', label: 'Tylko tryb Pro' },
+  { value: null, label: 'Dowolny (Prosty i Pro)' },
+  { value: 'simple', label: 'Tryb prosty (szybkie 0–10)' },
+  { value: 'pro', label: 'Tryb Pro (degustacja 0–100)' },
 ];
 
 const getGroupModeLabel = (mode: GroupDefaultMode): string => {
@@ -250,6 +249,7 @@ const GroupsView = ({
   const [activeModal, setActiveModal] = useState<ActiveModal>(
     initialJoinCode ? 'join' : 'none',
   );
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [newGroupName, setNewGroupName] = useState('');
   const [groupDefaultCategory, setGroupDefaultCategory] =
     useState<GroupDefaultCategory>(null);
@@ -415,17 +415,27 @@ const GroupsView = ({
     onSelectGroup(null);
   }, [onSelectGroup]);
 
+  const openEditGroupModal = (group: GroupRecord) => {
+    setModalError(null);
+    setActionError(null);
+    setEditingGroupId(group.id);
+    setNewGroupName(group.name);
+    setGroupDefaultCategory(group.default_category);
+    setGroupDefaultMode(group.default_mode);
+    setActiveModal('group-settings');
+  };
+
   const openModal = (modal: ActiveModal) => {
     setModalError(null);
     setActionError(null);
     if (modal === 'create') {
+      setEditingGroupId(null);
       setNewGroupName('');
       setGroupDefaultCategory(null);
       setGroupDefaultMode(null);
     } else if (modal === 'group-settings' && details) {
-      setNewGroupName(details.group.name);
-      setGroupDefaultCategory(details.group.default_category);
-      setGroupDefaultMode(details.group.default_mode);
+      openEditGroupModal(details.group);
+      return;
     } else if (modal === 'new-session') {
       setEditingSessionId(null);
       setSessionDrinkDrafts([]);
@@ -539,6 +549,7 @@ const GroupsView = ({
     if (modalSaving) return;
     setActiveModal('none');
     setEditingSessionId(null);
+    setEditingGroupId(null);
     setModalError(null);
     if (initialJoinCode) {
       onClearInitialJoinCode?.();
@@ -589,7 +600,8 @@ const GroupsView = ({
 
   const handleSaveGroupSettings = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!details) return;
+    const targetGroupId = editingGroupId ?? details?.group.id ?? null;
+    if (!targetGroupId) return;
     setModalError(null);
     if (!newGroupName.trim()) {
       setModalError('Podaj nazwę grupy.');
@@ -599,7 +611,7 @@ const GroupsView = ({
     setModalSaving(true);
     try {
       const updated = await updateGroupSettings(
-        details.group.id,
+        targetGroupId,
         {
           name: newGroupName,
           defaultCategory: groupDefaultCategory,
@@ -607,10 +619,13 @@ const GroupsView = ({
         },
         user,
       );
-      setDetails((prev) => (prev ? { ...prev, group: updated } : prev));
+      setDetails((prev) =>
+        prev && prev.group.id === updated.id ? { ...prev, group: updated } : prev,
+      );
       setGroups((prev) =>
         prev.map((g) => (g.id === updated.id ? updated : g)),
       );
+      setEditingGroupId(null);
       setActiveModal('none');
       onGroupsChanged();
     } catch (err) {
@@ -800,11 +815,11 @@ const GroupsView = ({
 
   const renderGroupRulesFields = () => (
     <div className="gv-rules-box">
-      <p className="gv-rules-box__title">Zasady grupy (opcjonalne)</p>
+      <p className="gv-rules-box__title">Profil grupy (opcjonalne)</p>
 
       <div className="gv-field">
-        <span className="gv-label">Dozwolona / domyślna kategoria</span>
-        <div className="gv-rule-pills" role="group" aria-label="Domyślna kategoria grupy">
+        <span className="gv-label">Co grupa degustuje? (domyślna kategoria)</span>
+        <div className="gv-rule-pills" role="group" aria-label="Co grupa degustuje">
           {GROUP_CATEGORY_OPTIONS.map((opt) => {
             const active = groupDefaultCategory === opt.value;
             return (
@@ -824,8 +839,8 @@ const GroupsView = ({
       </div>
 
       <div className="gv-field">
-        <span className="gv-label">Wymuszony tryb oceny</span>
-        <div className="gv-rule-pills" role="group" aria-label="Wymuszony tryb oceny w grupie">
+        <span className="gv-label">Na co grupa jest zorientowana? (tryb oceny)</span>
+        <div className="gv-rule-pills" role="group" aria-label="Tryb oceny w grupie">
           {GROUP_MODE_OPTIONS.map((opt) => {
             const active = groupDefaultMode === opt.value;
             return (
@@ -846,6 +861,89 @@ const GroupsView = ({
     </div>
   );
 
+  const renderEditGroupModal = () =>
+    activeModal === 'group-settings' && (
+      <div className="gv-backdrop" onClick={handleBackdropClick}>
+        <div
+          className="gv-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={`${formId}-settings-title`}
+        >
+          <header className="gv-dialog__head">
+            <div>
+              <h2 id={`${formId}-settings-title`} className="gv-dialog__title">
+                Edytuj grupę
+              </h2>
+              <p className="gv-dialog__sub">
+                Zmień nazwę grupy, degustowaną kategorię oraz tryb oceniania.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="gv-dialog__close"
+              onClick={closeModal}
+              disabled={modalSaving}
+              aria-label="Zamknij okno"
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          </header>
+
+          <form
+            className="gv-form"
+            onSubmit={handleSaveGroupSettings}
+            noValidate
+          >
+            <div className="gv-field">
+              <label htmlFor={`${formId}-edit-gname`} className="gv-label">
+                Nazwa grupy *
+              </label>
+              <input
+                id={`${formId}-edit-gname`}
+                type="text"
+                className="gv-input"
+                maxLength={60}
+                value={newGroupName}
+                onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                  setNewGroupName(e.target.value)
+                }
+                disabled={modalSaving}
+                autoFocus
+                required
+              />
+            </div>
+
+            {renderGroupRulesFields()}
+
+            {modalError && (
+              <p className="gv-error" role="alert">
+                {modalError}
+              </p>
+            )}
+
+            <footer className="gv-dialog__footer">
+              <button
+                type="button"
+                className="gv-btn gv-btn--secondary"
+                onClick={closeModal}
+                disabled={modalSaving}
+              >
+                Anuluj
+              </button>
+              <button
+                type="submit"
+                className="gv-btn gv-btn--primary"
+                disabled={modalSaving}
+              >
+                {modalSaving ? 'Zapisywanie…' : 'Zapisz zmiany'}
+              </button>
+            </footer>
+          </form>
+        </div>
+      </div>
+    );
+
   /* ------------------------------------------------------------------------ */
   /* Widok wybranej grupy                                                     */
   /* ------------------------------------------------------------------------ */
@@ -865,14 +963,14 @@ const GroupsView = ({
             <span>Wróć do listy grup</span>
           </button>
 
-          {details && details.group.created_by === user.id && (
+          {details && (
             <button
               type="button"
               className="gv-btn gv-btn--secondary"
-              onClick={() => openModal('group-settings')}
+              onClick={() => openEditGroupModal(details.group)}
             >
-              <Settings size={16} aria-hidden="true" />
-              <span>Ustawienia grupy</span>
+              <Pencil size={15} aria-hidden="true" />
+              <span>Edytuj grupę</span>
             </button>
           )}
         </div>
@@ -1627,87 +1725,8 @@ const GroupsView = ({
           </div>
         )}
 
-        {/* --- Modal: Ustawienia grupy (dla twórcy) --------------------------- */}
-        {activeModal === 'group-settings' && details && (
-          <div className="gv-backdrop" onClick={handleBackdropClick}>
-            <div
-              className="gv-dialog"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby={`${formId}-settings-title`}
-            >
-              <header className="gv-dialog__head">
-                <div>
-                  <h2 id={`${formId}-settings-title`} className="gv-dialog__title">
-                    Ustawienia grupy
-                  </h2>
-                  <p className="gv-dialog__sub">
-                    Zmień nazwę lub ustaw domyślną kategorię i tryb oceniania.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="gv-dialog__close"
-                  onClick={closeModal}
-                  disabled={modalSaving}
-                  aria-label="Zamknij okno"
-                >
-                  <X size={18} aria-hidden="true" />
-                </button>
-              </header>
-
-              <form
-                className="gv-form"
-                onSubmit={handleSaveGroupSettings}
-                noValidate
-              >
-                <div className="gv-field">
-                  <label htmlFor={`${formId}-edit-gname`} className="gv-label">
-                    Nazwa grupy *
-                  </label>
-                  <input
-                    id={`${formId}-edit-gname`}
-                    type="text"
-                    className="gv-input"
-                    maxLength={60}
-                    value={newGroupName}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                      setNewGroupName(e.target.value)
-                    }
-                    disabled={modalSaving}
-                    required
-                  />
-                </div>
-
-                {renderGroupRulesFields()}
-
-                {modalError && (
-                  <p className="gv-error" role="alert">
-                    {modalError}
-                  </p>
-                )}
-
-                <footer className="gv-dialog__footer">
-                  <button
-                    type="button"
-                    className="gv-btn gv-btn--secondary"
-                    onClick={closeModal}
-                    disabled={modalSaving}
-                  >
-                    Anuluj
-                  </button>
-                  <button
-                    type="submit"
-                    className="gv-btn gv-btn--primary"
-                    disabled={modalSaving}
-                  >
-                    {modalSaving ? 'Zapisywanie…' : 'Zapisz ustawienia'}
-                  </button>
-                </footer>
-              </form>
-            </div>
-          </div>
-        )}
+        {/* --- Modal: Edytuj grupę -------------------------------------------- */}
+        {renderEditGroupModal()}
 
         <ConfirmModal
           open={pendingDelete !== null}
@@ -1863,56 +1882,78 @@ const GroupsView = ({
         <ul className="gv-groups-grid">
           {groups.map((group) => (
             <li key={group.id} className="gv-group-item">
-              <button
-                type="button"
-                className="gv-group-card"
-                onClick={() => openGroup(group.id)}
-              >
-                <div className="gv-group-card__top">
-                  <span className="gv-pill">
-                    <Users size={13} aria-hidden="true" />
-                    <span>{pluralizeMembers(group.memberCount)}</span>
-                  </span>
-                  <code className="gv-invite-code gv-invite-code--small">
-                    {group.invite_code}
-                  </code>
-                </div>
-
-                <h2 className="gv-group-card__name">{group.name}</h2>
-
-                {(group.default_category || group.default_mode) && (
-                  <div className="gv-group-rules-badges">
-                    {group.default_category && (
-                      <span className="gv-pill gv-pill--rule">
-                        {getCategoryLabel(group.default_category)}
-                      </span>
-                    )}
-                    {group.default_mode && (
-                      <span className="gv-pill gv-pill--rule">
-                        {getGroupModeLabel(group.default_mode)}
-                      </span>
-                    )}
+              <div className="gv-group-card">
+                <button
+                  type="button"
+                  className="gv-group-card__body"
+                  onClick={() => openGroup(group.id)}
+                >
+                  <div className="gv-group-card__top">
+                    <span className="gv-pill">
+                      <Users size={13} aria-hidden="true" />
+                      <span>{pluralizeMembers(group.memberCount)}</span>
+                    </span>
+                    <code className="gv-invite-code gv-invite-code--small">
+                      {group.invite_code}
+                    </code>
                   </div>
-                )}
 
-                {group.members.length > 0 && (
-                  <p className="gv-group-card__members">
-                    {group.members
-                      .slice(0, 4)
-                      .map((m) => m.username)
-                      .join(', ')}
-                    {group.members.length > 4
-                      ? ` +${group.members.length - 4}`
-                      : ''}
-                  </p>
-                )}
+                  <h2 className="gv-group-card__name">{group.name}</h2>
 
-                <span className="gv-group-card__cta">Otwórz grupę →</span>
-              </button>
+                  {(group.default_category || group.default_mode) && (
+                    <div className="gv-group-rules-badges">
+                      {group.default_category && (
+                        <span className="gv-pill gv-pill--rule">
+                          {getCategoryLabel(group.default_category)}
+                        </span>
+                      )}
+                      {group.default_mode && (
+                        <span className="gv-pill gv-pill--rule">
+                          {getGroupModeLabel(group.default_mode)}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {group.members.length > 0 && (
+                    <p className="gv-group-card__members">
+                      {group.members
+                        .slice(0, 4)
+                        .map((m) => m.username)
+                        .join(', ')}
+                      {group.members.length > 4
+                        ? ` +${group.members.length - 4}`
+                        : ''}
+                    </p>
+                  )}
+                </button>
+
+                <div className="gv-group-card__footer">
+                  <button
+                    type="button"
+                    className="gv-group-card__open"
+                    onClick={() => openGroup(group.id)}
+                  >
+                    Otwórz grupę →
+                  </button>
+                  <button
+                    type="button"
+                    className="gv-mini-btn"
+                    onClick={() => openEditGroupModal(group)}
+                    aria-label={`Edytuj grupę ${group.name}`}
+                  >
+                    <Pencil size={13} aria-hidden="true" />
+                    <span>Edytuj</span>
+                  </button>
+                </div>
+              </div>
             </li>
           ))}
         </ul>
       )}
+
+      {/* --- Modal: Edytuj grupę (również z listy grup) --------------------- */}
+      {renderEditGroupModal()}
 
       {/* --- Modal: Utwórz grupę (z opcjonalnymi zasadami) ------------------ */}
       {activeModal === 'create' && (

@@ -4,6 +4,7 @@ import { ArrowLeft, CheckCircle2, LogOut, Wine, X } from 'lucide-react';
 import AddDrinkModal from './components/AddDrinkModal';
 import AppNav, { type AppTab } from './components/AppNav';
 import AuthScreen from './components/AuthScreen';
+import BarView from './components/BarView';
 import DrinksList from './components/DrinksList';
 import GroupsView from './components/GroupsView';
 import Leaderboard from './components/Leaderboard';
@@ -42,6 +43,7 @@ const BACK_LABELS: Record<AppTab, string> = {
   ranking: 'Wróć do rankingu',
   groups: 'Wróć do sesji w grupie',
   profile: 'Wróć do profilu',
+  bar: 'Wróć do barku',
 };
 
 const readJoinCodeFromUrl = (): string | null => {
@@ -541,10 +543,15 @@ function App() {
             onRateSession={handleRateSession}
             onOpenAddDrink={() => setAddModalOpen(true)}
           />
-        ) : (
+        ) : activeTab === 'profile' ? (
           <ProfileView
             user={session.user}
             refreshKey={ratingsRefreshKey}
+            onSelectDrink={handleSelectDrink}
+          />
+        ) : (
+          <BarView
+            user={session.user}
             barItems={barItems}
             barLoading={barLoading}
             barError={barError}

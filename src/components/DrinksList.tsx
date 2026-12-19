@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import type { ChangeEvent } from 'react';
-import { Plus, Search, X } from 'lucide-react';
+import { Bookmark, BookmarkCheck, Plus, Search, X } from 'lucide-react';
+import type { BarStatus } from '../lib/bar';
 import {
   getCategoryLabel,
   type DrinkCategoryFilter,
@@ -25,7 +26,10 @@ export interface DrinksListProps {
   drinks: DrinkRecord[];
   loading: boolean;
   error: string | null;
+  barStatusByDrink: ReadonlyMap<string, BarStatus>;
+  barPendingIds: ReadonlySet<string>;
   onSelectDrink: (drink: DrinkRecord) => void;
+  onToggleBar: (drink: DrinkRecord) => void;
   onAddClick: () => void;
   onRetry: () => void;
 }
@@ -34,7 +38,10 @@ const DrinksList = ({
   drinks,
   loading,
   error,
+  barStatusByDrink,
+  barPendingIds,
   onSelectDrink,
+  onToggleBar,
   onAddClick,
   onRetry,
 }: DrinksListProps) => {
@@ -174,42 +181,81 @@ const DrinksList = ({
         </div>
       ) : (
         <ul className="dl-grid">
-          {filteredDrinks.map((drink) => (
-            <li key={drink.id} className="dl-grid__item">
-              <button
-                type="button"
-                className="dl-card"
-                onClick={() => onSelectDrink(drink)}
-              >
-                <div className="dl-card__head">
-                  <span className={`dl-cat dl-cat--${drink.category.toLowerCase()}`}>
-                    {getCategoryLabel(drink.category)}
-                  </span>
-                  {drink.style && <span className="dl-style">{drink.style}</span>}
-                </div>
+          {filteredDrinks.map((drink) => {
+            const barStatus = barStatusByDrink.get(drink.id) ?? null;
+            const inBar = barStatus !== null;
+            const isPending = barPendingIds.has(drink.id);
 
-                <div className="dl-card__body">
-                  {drink.brand && <p className="dl-card__brand">{drink.brand}</p>}
-                  <h2 className="dl-card__name">{drink.name}</h2>
-                </div>
+            return (
+              <li key={drink.id} className="dl-grid__item">
+                <article className="dl-card">
+                  <div className="dl-card__top-bar">
+                    <div className="dl-card__head">
+                      <span className={`dl-cat dl-cat--${drink.category.toLowerCase()}`}>
+                        {getCategoryLabel(drink.category)}
+                      </span>
+                      {drink.style && <span className="dl-style">{drink.style}</span>}
+                    </div>
 
-                <div className="dl-card__meta">
-                  {drink.country && <span className="dl-meta-item">{drink.country}</span>}
-                  {drink.serving && <span className="dl-meta-item">{drink.serving}</span>}
-                  {drink.abv !== null && (
-                    <span className="dl-meta-item">{formatAbv(drink.abv)}</span>
-                  )}
-                  {drink.price !== null && (
-                    <span className="dl-meta-item dl-meta-item--price">
-                      {formatPrice(drink.price)}
-                    </span>
-                  )}
-                </div>
+                    <button
+                      type="button"
+                      className={`dl-bar-btn${inBar ? ' is-in-bar' : ''}`}
+                      aria-pressed={inBar}
+                      disabled={isPending}
+                      onClick={() => onToggleBar(drink)}
+                      title={
+                        inBar
+                          ? 'Usuń z Mojego barku'
+                          : 'Dodaj do Mojego barku'
+                      }
+                    >
+                      {inBar ? (
+                        <>
+                          <BookmarkCheck size={14} aria-hidden="true" />
+                          <span>W barku</span>
+                        </>
+                      ) : (
+                        <>
+                          <Bookmark size={14} aria-hidden="true" />
+                          <span>+ Barek</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
 
-                <span className="dl-card__cta">Oceń trunek →</span>
-              </button>
-            </li>
-          ))}
+                  <button
+                    type="button"
+                    className="dl-card__main"
+                    onClick={() => onSelectDrink(drink)}
+                  >
+                    <div className="dl-card__body">
+                      {drink.brand && <p className="dl-card__brand">{drink.brand}</p>}
+                      <h2 className="dl-card__name">{drink.name}</h2>
+                    </div>
+
+                    <div className="dl-card__meta">
+                      {drink.country && (
+                        <span className="dl-meta-item">{drink.country}</span>
+                      )}
+                      {drink.serving && (
+                        <span className="dl-meta-item">{drink.serving}</span>
+                      )}
+                      {drink.abv !== null && (
+                        <span className="dl-meta-item">{formatAbv(drink.abv)}</span>
+                      )}
+                      {drink.price !== null && (
+                        <span className="dl-meta-item dl-meta-item--price">
+                          {formatPrice(drink.price)}
+                        </span>
+                      )}
+                    </div>
+
+                    <span className="dl-card__cta">Oceń trunek →</span>
+                  </button>
+                </article>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

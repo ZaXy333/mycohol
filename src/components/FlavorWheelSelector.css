@@ -27,6 +27,107 @@
 .fw-group--chemesthesis { --fw-color: #22d3ee; }
 .fw-group--organic      { --fw-color: #2dd4bf; }
 
+/* --- Wizualizacja koła smakowego (SVG) ------------------------------------ */
+.fw-wheel-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 0.5rem 0.25rem;
+}
+
+.fw-wheel {
+  width: 100%;
+  max-width: 19.5rem;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.fw-wheel__slice {
+  cursor: pointer;
+  outline: none;
+}
+
+.fw-wheel__path {
+  fill: var(--fw-color);
+  fill-opacity: 0.22;
+  stroke: var(--fw-color);
+  stroke-opacity: 0.45;
+  stroke-width: 1.5;
+  transition: fill-opacity 0.16s ease, stroke-opacity 0.16s ease, stroke-width 0.16s ease;
+}
+
+.fw-wheel__slice:hover .fw-wheel__path,
+.fw-wheel__slice:focus-visible .fw-wheel__path {
+  fill-opacity: 0.42;
+  stroke-opacity: 0.9;
+  stroke-width: 2;
+}
+
+.fw-wheel__slice.is-open .fw-wheel__path {
+  fill-opacity: 0.36;
+  stroke-opacity: 0.95;
+  stroke-width: 2.25;
+}
+
+.fw-wheel__slice.is-has-notes .fw-wheel__path {
+  fill-opacity: 0.78;
+  stroke-opacity: 1;
+  stroke-width: 2.75;
+}
+
+.fw-wheel__label {
+  fill: var(--fw-text);
+  font-size: 9.5px;
+  font-weight: 700;
+  text-anchor: middle;
+  pointer-events: none;
+  user-select: none;
+}
+
+.fw-wheel__slice.is-has-notes .fw-wheel__label {
+  fill: #120f0b;
+}
+
+.fw-wheel__count {
+  fill: #120f0b;
+  font-size: 10.5px;
+  font-weight: 800;
+  text-anchor: middle;
+  pointer-events: none;
+  user-select: none;
+}
+
+.fw-wheel__hub {
+  fill: var(--fw-surface);
+  stroke: var(--fw-border);
+  stroke-width: 2;
+}
+
+.fw-wheel__hub-num {
+  fill: var(--fw-amber);
+  font-size: 20px;
+  font-weight: 700;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.fw-wheel__hub-sub {
+  fill: var(--fw-muted);
+  font-size: 10px;
+  font-weight: 600;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.fw-wheel-hint {
+  margin: 0;
+  font-size: 0.8125rem;
+  text-align: center;
+  color: var(--fw-muted);
+}
+
 /* --- Podsumowanie wyboru -------------------------------------------------- */
 .fw-summary {
   display: flex;
@@ -251,7 +352,8 @@
 @media (prefers-reduced-motion: reduce) {
   .fw-group,
   .fw-group__chevron,
-  .fw-tag {
+  .fw-tag,
+  .fw-wheel__path {
     transition: none;
   }
 }

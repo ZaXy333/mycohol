@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { ArrowLeft, CheckCircle2, LogOut, Wine, X } from 'lucide-react';
 import AddDrinkModal from './components/AddDrinkModal';
@@ -9,6 +9,14 @@ import GroupsView from './components/GroupsView';
 import Leaderboard from './components/Leaderboard';
 import ProfileView from './components/ProfileView';
 import RatingForm, { type RatingFormValue } from './components/RatingForm';
+import {
+  addToBar,
+  fetchMyBar,
+  removeFromBar,
+  updateBarStatus,
+  type BarItemRecord,
+  type BarStatus,
+} from './lib/bar';
 import {
   createRating,
   fetchDrinks,
@@ -63,6 +71,13 @@ function App() {
   const [drinksError, setDrinksError] = useState<string | null>(null);
   const [drinksReloadKey, setDrinksReloadKey] = useState(0);
 
+  const [barItems, setBarItems] = useState<BarItemRecord[]>([]);
+  const [barLoading, setBarLoading] = useState(true);
+  const [barError, setBarError] = useState<string | null>(null);
+  const [barPendingIds, setBarPendingIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+
   const [selectedDrink, setSelectedDrink] = useState<DrinkRecord | null>(null);
   const [ratingSessionContext, setRatingSessionContext] =
     useState<RatingSessionContext | null>(null);
@@ -93,6 +108,9 @@ function App() {
         setDrinks([]);
         setDrinksLoading(true);
         setDrinksError(null);
+        setBarItems([]);
+        setBarLoading(true);
+        setBarError(null);
         setSelectedDrink(null);
         setRatingSessionContext(null);
         setAddModalOpen(false);
@@ -132,6 +150,123 @@ function App() {
       active = false;
     };
   }, [userId, drinksReloadKey]);
+
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+
+    fetchMyBar()
+      .then((items) => {
+        if (!active) return;
+        setBarItems(items);
+        setBarError(null);
+        setBarLoading(false);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setBarError(
+          err instanceof Error
+            ? err.message
+            : 'Nie udało się pobrać zawartości barku.',
+        );
+        setBarLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+
+  const barStatusByDrink = useMemo(() => {
+    const map = new Map<string, BarStatus>();
+    for (const item of barItems) {
+      map.set(item.drink_id, item.status);
+    }
+    return map;
+  }, [barItems]);
+
+  const setBarPending = useCallback((drinkId: string, pending: boolean) => {
+    setBarPendingIds((prev) => {
+      const next = new Set(prev);
+      if (pending) next.add(drinkId);
+      else next.delete(drinkId);
+      return next;
+    });
+  }, []);
+
+  const handleToggleBar = useCallback(
+    async (drink: DrinkRecord) => {
+      if (!session) return;
+      const inBar = barStatusByDrink.has(drink.id);
+      setBarPending(drink.id, true);
+      setBarError(null);
+      try {
+        if (inBar) {
+          await removeFromBar(drink.id, session.user);
+          setBarItems((prev) => prev.filter((item) => item.drink_id !== drink.id));
+        } else {
+          const added = await addToBar(drink.id, 'in_bar', session.user);
+          setBarItems((prev) => [
+            added,
+            ...prev.filter((item) => item.drink_id !== drink.id),
+          ]);
+        }
+      } catch (err) {
+        setBarError(
+          err instanceof Error
+            ? err.message
+            : 'Nie udało się zaktualizować zawartości barku.',
+        );
+      } finally {
+        setBarPending(drink.id, false);
+      }
+    },
+    [session, barStatusByDrink, setBarPending],
+  );
+
+  const handleUpdateBarStatus = useCallback(
+    async (drinkId: string, status: BarStatus) => {
+      if (!session) return;
+      setBarPending(drinkId, true);
+      setBarError(null);
+      try {
+        const updated = await updateBarStatus(drinkId, status, session.user);
+        setBarItems((prev) =>
+          prev.map((item) => (item.drink_id === drinkId ? updated : item)),
+        );
+      } catch (err) {
+        setBarError(
+          err instanceof Error
+            ? err.message
+            : 'Nie udało się zmienić statusu w barku.',
+        );
+      } finally {
+        setBarPending(drinkId, false);
+      }
+    },
+    [session, setBarPending],
+  );
+
+  const handleRemoveFromBar = useCallback(
+    async (drinkId: string) => {
+      if (!session) return;
+      setBarPending(drinkId, true);
+      setBarError(null);
+      try {
+        await removeFromBar(drinkId, session.user);
+        setBarItems((prev) => prev.filter((item) => item.drink_id !== drinkId));
+      } catch (err) {
+        setBarError(
+          err instanceof Error
+            ? err.message
+            : 'Nie udało się usunąć trunku z barku.',
+        );
+      } finally {
+        setBarPending(drinkId, false);
+      }
+    },
+    [session, setBarPending],
+  );
 
   const handleRetryDrinks = useCallback(() => {
     setDrinksLoading(true);
@@ -380,7 +515,10 @@ function App() {
             drinks={drinks}
             loading={drinksLoading}
             error={drinksError}
+            barStatusByDrink={barStatusByDrink}
+            barPendingIds={barPendingIds}
             onSelectDrink={handleSelectDrink}
+            onToggleBar={(drink) => void handleToggleBar(drink)}
             onAddClick={() => setAddModalOpen(true)}
             onRetry={handleRetryDrinks}
           />
@@ -407,7 +545,15 @@ function App() {
           <ProfileView
             user={session.user}
             refreshKey={ratingsRefreshKey}
+            barItems={barItems}
+            barLoading={barLoading}
+            barError={barError}
+            barPendingIds={barPendingIds}
             onSelectDrink={handleSelectDrink}
+            onUpdateBarStatus={(drinkId, status) =>
+              void handleUpdateBarStatus(drinkId, status)
+            }
+            onRemoveFromBar={(drinkId) => void handleRemoveFromBar(drinkId)}
           />
         )}
       </main>

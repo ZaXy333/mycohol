@@ -140,13 +140,18 @@ export const createDrink = async (
 };
 
 const buildRatingDetails = (value: RatingFormValue): Record<string, unknown> => {
-  const { rating, score, notes } = value;
+  const { rating, score, notes, servingStyle, wouldBuyAgain } = value;
   if (!rating || !score) return {};
+
+  const extraDetails: Record<string, unknown> = {};
+  if (servingStyle) extraDetails.serving_style = servingStyle;
+  if (wouldBuyAgain) extraDetails.would_buy_again = wouldBuyAgain;
 
   if (rating.mode === 'pro' && score.mode === 'pro') {
     return {
       ...score.details,
       notes,
+      ...extraDetails,
     };
   }
 
@@ -157,6 +162,7 @@ const buildRatingDetails = (value: RatingFormValue): Record<string, unknown> => 
       points10: score.points10,
       tier: score.tier,
       value_for_money: score.valueForMoney,
+      ...extraDetails,
     };
   }
 
@@ -171,10 +177,11 @@ const buildRatingDetails = (value: RatingFormValue): Record<string, unknown> => 
       tier: score.tier,
       value_for_money: score.valueForMoney,
       weights_used: score.weightsUsed,
+      ...extraDetails,
     };
   }
 
-  return {};
+  return extraDetails;
 };
 
 export const createRating = async (

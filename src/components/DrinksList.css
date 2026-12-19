@@ -257,16 +257,13 @@
 .dl-card {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.625rem;
   width: 100%;
-  padding: 1.125rem;
-  font: inherit;
-  text-align: left;
+  padding: 1.0625rem 1.125rem;
   color: var(--mc-text);
   background: var(--mc-surface);
   border: 1px solid var(--mc-border);
   border-radius: 16px;
-  cursor: pointer;
   transition: border-color 0.15s ease, transform 0.15s ease, background-color 0.15s ease;
 }
 
@@ -276,11 +273,75 @@
   transform: translateY(-2px);
 }
 
+.dl-card__top-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
 .dl-card__head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.375rem;
+  min-width: 0;
+}
+
+.dl-bar-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  min-height: 1.875rem;
+  padding: 0.25rem 0.625rem;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--mc-muted);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.dl-bar-btn:hover:not(:disabled) {
+  color: var(--mc-amber);
+  border-color: var(--mc-amber);
+}
+
+.dl-bar-btn.is-in-bar {
+  color: #1a1206;
+  background: linear-gradient(135deg, var(--mc-amber), var(--mc-amber-deep));
+  border-color: transparent;
+}
+
+.dl-bar-btn.is-in-bar:hover:not(:disabled) {
+  color: #1a1206;
+  filter: brightness(1.06);
+}
+
+.dl-bar-btn:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.dl-card__main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 0.625rem;
+  width: 100%;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
 }
 
 .dl-cat {
@@ -370,7 +431,8 @@
 .dl-filter-btn:focus-visible,
 .dl-search__input:focus-visible,
 .dl-search__clear:focus-visible,
-.dl-card:focus-visible {
+.dl-bar-btn:focus-visible,
+.dl-card__main:focus-visible {
   outline: 2px solid var(--mc-amber);
   outline-offset: 2px;
 }
@@ -380,6 +442,7 @@
   .dl-secondary-btn,
   .dl-filter-btn,
   .dl-search__input,
+  .dl-bar-btn,
   .dl-card {
     transition: none;
   }

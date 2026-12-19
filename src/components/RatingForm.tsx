@@ -8,6 +8,7 @@ import {
   getProCategoryConfig,
   resolveProCategory,
   type Drink,
+  type ProCategoryKey,
   type ProScoreResult,
   type RatingInput,
   type RatingScore,
@@ -21,6 +22,7 @@ import './RatingForm.css';
 /* -------------------------------------------------------------------------- */
 
 export type FormMode = 'simple' | 'pro';
+export type WouldBuyAgain = 'yes' | 'no' | 'maybe';
 type SimpleVariant = 'detailed' | 'overall';
 type CopyStatus = 'idle' | 'copied' | 'error';
 
@@ -30,6 +32,10 @@ export interface RatingFormValue {
   score: RatingScore | null;
   /** Nuty smakowe (w trybie Pro, w trybie prostym zawsze `[]`). */
   notes: string[];
+  /** Sposób podania wybrany przy ocenie (`details.serving_style`). */
+  servingStyle: string | null;
+  /** Czy użytkownik kupiłby trunek ponownie (`details.would_buy_again`). */
+  wouldBuyAgain: WouldBuyAgain | null;
   comment: string;
 }
 
@@ -47,6 +53,19 @@ export interface RatingFormProps {
 }
 
 type SimpleState = Record<SimpleField, string>;
+
+const SERVING_STYLES_BY_CATEGORY: Readonly<Record<ProCategoryKey, readonly string[]>> = {
+  whisky: ['Czysta (neat)', 'Z kroplą wody', 'Z lodem', 'W drinku'],
+  beer: ['Butelka', 'Puszka', 'Kran/Lane', 'Szkło'],
+  wine: ['Schłodzone', 'Temperatura pokojowa'],
+  generic: ['Czyste', 'Z lodem', 'Schłodzone', 'W drinku'],
+};
+
+const BUY_AGAIN_OPTIONS: ReadonlyArray<{ value: WouldBuyAgain; label: string }> = [
+  { value: 'yes', label: 'Tak' },
+  { value: 'maybe', label: 'Może' },
+  { value: 'no', label: 'Nie' },
+];
 
 /* -------------------------------------------------------------------------- */
 /* Helpery                                                                    */
@@ -98,7 +117,7 @@ const copyToClipboard = async (text: string): Promise<boolean> => {
 };
 
 /* -------------------------------------------------------------------------- */
-/* ScoreField – suwak + pole liczbowe                                         */
+/* ScoreField – suwak + pole liczbowe (równy układ Grid)                      */
 /* -------------------------------------------------------------------------- */
 
 interface ScoreFieldProps {
@@ -109,6 +128,8 @@ interface ScoreFieldProps {
   max: number;
   step: number;
   required?: boolean;
+  /** Rezerwuje kolumnę na przycisk ×, by wszystkie wiersze w karcie były równo wyrównane. */
+  reserveClearSlot?: boolean;
   badge?: string;
   onChange: (value: string) => void;
 }
@@ -121,11 +142,13 @@ const ScoreField = ({
   max,
   step,
   required = false,
+  reserveClearSlot = false,
   badge,
   onChange,
 }: ScoreFieldProps) => {
   const id = useId();
   const numeric = parseScore(value, min, max);
+  const hasClearColumn = !required || reserveClearSlot;
 
   const handleBlur = () => {
     if (numeric !== null && String(numeric) !== value) onChange(String(numeric));
@@ -145,7 +168,9 @@ const ScoreField = ({
         {badge && <span className="rf-field__badge">{badge}</span>}
       </div>
       {hint && <p className="rf-field__hint">{hint}</p>}
-      <div className="rf-field__controls">
+      <div
+        className={`rf-field__controls${hasClearColumn ? ' has-clear' : ''}`}
+      >
         <input
           type="range"
           className="rf-range"
@@ -169,17 +194,20 @@ const ScoreField = ({
           onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
           onBlur={handleBlur}
         />
-        {!required && (
-          <button
-            type="button"
-            className="rf-field__clear"
-            onClick={() => onChange('')}
-            disabled={value === ''}
-            aria-label={`Wyczyść pole: ${label}`}
-          >
-            ×
-          </button>
-        )}
+        {hasClearColumn &&
+          (!required ? (
+            <button
+              type="button"
+              className="rf-field__clear"
+              onClick={() => onChange('')}
+              disabled={value === ''}
+              aria-label={`Wyczyść pole: ${label}`}
+            >
+              ×
+            </button>
+          ) : (
+            <span className="rf-field__clear-spacer" aria-hidden="true" />
+          ))}
       </div>
     </div>
   );
@@ -297,15 +325,7 @@ const SimplePreview = ({ score, hasPrice }: { score: SimpleScoreResult; hasPrice
   );
 };
 
-const ProPreview = ({
-  score,
-  hasPrice,
-  showWhiskybase,
-}: {
-  score: ProScoreResult;
-  hasPrice: boolean;
-  showWhiskybase: boolean;
-}) => (
+const ProPreview = ({ score, hasPrice }: { score: ProScoreResult; hasPrice: boolean }) => (
   <>
     <div className="rf-preview__main">
       <p className="rf-score">
@@ -324,14 +344,6 @@ const ProPreview = ({
           {score.bottleDesign !== null ? `${fmt(score.bottleDesign, 1)} / 10` : '–'}
         </span>
       </div>
-      {showWhiskybase && (
-        <div className="rf-stat">
-          <span className="rf-stat__label">Whiskybase</span>
-          <span className="rf-stat__value">
-            {score.whiskybaseScore !== null ? fmt(score.whiskybaseScore, 1) : '–'}
-          </span>
-        </div>
-      )}
       <ValueForMoney value={score.valueForMoney} hasPrice={hasPrice} />
     </div>
   </>
@@ -358,6 +370,7 @@ const RatingForm = ({
 
   const proCategory = resolveProCategory(drink.category, drink.type);
   const proConfig = getProCategoryConfig(proCategory);
+  const servingOptions = SERVING_STYLES_BY_CATEGORY[proCategory];
 
   const [mode, setMode] = useState<FormMode>(initialMode);
   const [variant, setVariant] = useState<SimpleVariant>('detailed');
@@ -365,8 +378,9 @@ const RatingForm = ({
   const [overall, setOverall] = useState('');
   const [proScores, setProScores] = useState<Record<string, string>>({});
   const [bottleDesign, setBottleDesign] = useState('');
-  const [whiskybaseScore, setWhiskybaseScore] = useState('');
   const [notes, setNotes] = useState<string[]>([]);
+  const [servingStyle, setServingStyle] = useState<string | null>(null);
+  const [wouldBuyAgain, setWouldBuyAgain] = useState<WouldBuyAgain | null>(null);
   const [comment, setComment] = useState('');
   const [copyStatus, setCopyStatus] = useState<CopyStatus>('idle');
   const copyTimer = useRef<number | undefined>(undefined);
@@ -410,21 +424,9 @@ const RatingForm = ({
         category: proConfig.key,
         scores: parsedCriteria,
         bottleDesign: parseScore(bottleDesign, 0, 10),
-        whiskybaseScore: proConfig.hasWhiskybase
-          ? parseScore(whiskybaseScore, 0, 100)
-          : null,
       },
     };
-  }, [
-    mode,
-    variant,
-    simple,
-    overall,
-    proConfig,
-    proScores,
-    bottleDesign,
-    whiskybaseScore,
-  ]);
+  }, [mode, variant, simple, overall, proConfig, proScores, bottleDesign]);
 
   const score = useMemo<RatingScore | null>(
     () => (rating ? calculateRating(rating, drink.price) : null),
@@ -441,8 +443,15 @@ const RatingForm = ({
   }, [onChange]);
 
   useEffect(() => {
-    onChangeRef.current?.({ rating, score, notes: activeNotes, comment });
-  }, [rating, score, activeNotes, comment]);
+    onChangeRef.current?.({
+      rating,
+      score,
+      notes: activeNotes,
+      servingStyle,
+      wouldBuyAgain,
+      comment,
+    });
+  }, [rating, score, activeNotes, servingStyle, wouldBuyAgain, comment]);
 
   useEffect(() => () => window.clearTimeout(copyTimer.current), []);
 
@@ -458,8 +467,24 @@ const RatingForm = ({
   /* --- Zapis oceny -------------------------------------------------------- */
   const handleSubmit = useCallback(() => {
     if (!onSubmit || !rating || !score || submitting) return;
-    void onSubmit({ rating, score, notes: activeNotes, comment });
-  }, [onSubmit, rating, score, submitting, activeNotes, comment]);
+    void onSubmit({
+      rating,
+      score,
+      notes: activeNotes,
+      servingStyle,
+      wouldBuyAgain,
+      comment,
+    });
+  }, [
+    onSubmit,
+    rating,
+    score,
+    submitting,
+    activeNotes,
+    servingStyle,
+    wouldBuyAgain,
+    comment,
+  ]);
 
   /* --- Render ------------------------------------------------------------- */
   const missingHint =
@@ -496,11 +521,7 @@ const RatingForm = ({
           {score === null ? (
             <p className="rf-preview__placeholder">{missingHint}</p>
           ) : score.mode === 'pro' ? (
-            <ProPreview
-              score={score}
-              hasPrice={hasPrice}
-              showWhiskybase={proConfig.hasWhiskybase}
-            />
+            <ProPreview score={score} hasPrice={hasPrice} />
           ) : (
             <SimplePreview score={score} hasPrice={hasPrice} />
           )}
@@ -548,19 +569,22 @@ const RatingForm = ({
                     Tylko smak jest wymagany. Pominięte pola nie obniżają wyniku – pozostałe wagi
                     przeliczą się proporcjonalnie.
                   </p>
-                  {(['taste', 'power', 'smell', 'design'] as const).map((field) => (
-                    <ScoreField
-                      key={field}
-                      label={FIELD_LABELS[field]}
-                      badge={`waga ${pct(SIMPLE_WEIGHTS[field])}`}
-                      value={simple[field]}
-                      min={0}
-                      max={10}
-                      step={0.1}
-                      required={field === 'taste'}
-                      onChange={updateSimple(field)}
-                    />
-                  ))}
+                  <div className="rf-fields-list">
+                    {(['taste', 'power', 'smell', 'design'] as const).map((field) => (
+                      <ScoreField
+                        key={field}
+                        label={FIELD_LABELS[field]}
+                        badge={`waga ${pct(SIMPLE_WEIGHTS[field])}`}
+                        value={simple[field]}
+                        min={0}
+                        max={10}
+                        step={0.1}
+                        required={field === 'taste'}
+                        reserveClearSlot
+                        onChange={updateSimple(field)}
+                      />
+                    ))}
+                  </div>
                 </>
               )}
             </section>
@@ -569,20 +593,22 @@ const RatingForm = ({
               <section className="rf-card">
                 <h3 className="rf-card__title">{proConfig.title}</h3>
                 <p className="rf-card__lead">{proConfig.lead}</p>
-                {proConfig.criteria.map((criterion) => (
-                  <ScoreField
-                    key={criterion.key}
-                    label={criterion.label}
-                    hint={criterion.hint}
-                    badge={`0–${criterion.max} pkt`}
-                    value={proScores[criterion.key] ?? ''}
-                    min={0}
-                    max={criterion.max}
-                    step={criterion.step}
-                    required
-                    onChange={updateProScore(criterion.key)}
-                  />
-                ))}
+                <div className="rf-fields-list">
+                  {proConfig.criteria.map((criterion) => (
+                    <ScoreField
+                      key={criterion.key}
+                      label={criterion.label}
+                      hint={criterion.hint}
+                      badge={`0–${criterion.max} pkt`}
+                      value={proScores[criterion.key] ?? ''}
+                      min={0}
+                      max={criterion.max}
+                      step={criterion.step}
+                      required
+                      onChange={updateProScore(criterion.key)}
+                    />
+                  ))}
+                </div>
               </section>
 
               <section className="rf-card">
@@ -596,16 +622,6 @@ const RatingForm = ({
                   step={0.5}
                   onChange={setBottleDesign}
                 />
-                {proConfig.hasWhiskybase && (
-                  <ScoreField
-                    label="Ocena Whiskybase"
-                    value={whiskybaseScore}
-                    min={0}
-                    max={100}
-                    step={0.1}
-                    onChange={setWhiskybaseScore}
-                  />
-                )}
               </section>
 
               <section className="rf-card">
@@ -622,6 +638,55 @@ const RatingForm = ({
               </section>
             </>
           )}
+
+          {/* --- Sposób podania i Czy kupisz ponownie? --- */}
+          <section className="rf-card">
+            <h3 className="rf-card__title">Szczegóły degustacji</h3>
+
+            <div className="rf-choice-group">
+              <span className="rf-choice-group__label">Sposób podania</span>
+              <div className="rf-pills" role="group" aria-label="Sposób podania">
+                {servingOptions.map((option) => {
+                  const active = servingStyle === option;
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      className={`rf-pill-btn${active ? ' is-active' : ''}`}
+                      aria-pressed={active}
+                      onClick={() => setServingStyle(active ? null : option)}
+                    >
+                      {option}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="rf-choice-group">
+              <span className="rf-choice-group__label">Czy kupisz ponownie?</span>
+              <div className="rf-pills" role="group" aria-label="Czy kupisz ponownie?">
+                {BUY_AGAIN_OPTIONS.map((option) => {
+                  const active = wouldBuyAgain === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className={`rf-pill-btn rf-pill-btn--buy-${option.value}${
+                        active ? ' is-active' : ''
+                      }`}
+                      aria-pressed={active}
+                      onClick={() =>
+                        setWouldBuyAgain(active ? null : option.value)
+                      }
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
 
           <section className="rf-card">
             <label htmlFor={commentId} className="rf-card__title rf-card__title--label">

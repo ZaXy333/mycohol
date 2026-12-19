@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { Check, Copy, Pencil, X } from 'lucide-react';
+import { Bookmark, Check, Copy, Pencil, Star, Trash2, X } from 'lucide-react';
+import {
+  BAR_STATUS_OPTIONS,
+  type BarItemRecord,
+  type BarStatus,
+} from '../lib/bar';
 import { getCategoryLabel, type DrinkRecord } from '../lib/drinks';
 import {
   fetchOrCreateProfile,
@@ -19,6 +24,13 @@ import { round } from '../utils/scoring';
 import './ProfileView.css';
 
 type HeatmapWeeks = 12 | 26 | 52;
+type ProfileSection = 'ratings' | 'bar';
+
+const BUY_AGAIN_LABELS: Record<string, string> = {
+  yes: 'Kupię ponownie: Tak',
+  maybe: 'Kupię ponownie: Może',
+  no: 'Kupię ponownie: Nie',
+};
 
 interface HeatmapDay {
   key: string;
@@ -167,10 +179,26 @@ const copyTextToClipboard = async (text: string): Promise<boolean> => {
 export interface ProfileViewProps {
   user: User;
   refreshKey: number;
+  barItems: BarItemRecord[];
+  barLoading: boolean;
+  barError: string | null;
+  barPendingIds: ReadonlySet<string>;
   onSelectDrink: (drink: DrinkRecord) => void;
+  onUpdateBarStatus: (drinkId: string, status: BarStatus) => void;
+  onRemoveFromBar: (drinkId: string) => void;
 }
 
-const ProfileView = ({ user, refreshKey, onSelectDrink }: ProfileViewProps) => {
+const ProfileView = ({
+  user,
+  refreshKey,
+  barItems,
+  barLoading,
+  barError,
+  barPendingIds,
+  onSelectDrink,
+  onUpdateBarStatus,
+  onRemoveFromBar,
+}: ProfileViewProps) => {
   const usernameId = useId();
   const bioId = useId();
 
@@ -188,6 +216,8 @@ const ProfileView = ({ user, refreshKey, onSelectDrink }: ProfileViewProps) => {
   const [profileSaved, setProfileSaved] = useState(false);
 
   const [weeksRange, setWeeksRange] = useState<HeatmapWeeks>(26);
+  const [activeSection, setActiveSection] = useState<ProfileSection>('ratings');
+  const [barFilter, setBarFilter] = useState<BarStatus>('in_bar');
   const [copiedRatingId, setCopiedRatingId] = useState<string | null>(null);
   const copyTimerRef = useRef<number | undefined>(undefined);
 
@@ -306,6 +336,23 @@ const ProfileView = ({ user, refreshKey, onSelectDrink }: ProfileViewProps) => {
   const heatmap = useMemo(
     () => buildHeatmapWeeks(stats.countsByDay, weeksRange),
     [stats.countsByDay, weeksRange],
+  );
+
+  const barCounts = useMemo(() => {
+    const map: Record<BarStatus, number> = {
+      in_bar: 0,
+      finished: 0,
+      wishlist: 0,
+    };
+    for (const item of barItems) {
+      map[item.status] += 1;
+    }
+    return map;
+  }, [barItems]);
+
+  const filteredBarItems = useMemo(
+    () => barItems.filter((item) => item.status === barFilter),
+    [barItems, barFilter],
   );
 
   if (loading) {
@@ -539,130 +586,326 @@ const ProfileView = ({ user, refreshKey, onSelectDrink }: ProfileViewProps) => {
         </div>
       </section>
 
-      {/* --- Lista ostatnich ocen -------------------------------------------- */}
-      <section className="pv-history" aria-labelledby="pv-history-heading">
-        <div className="pv-section-head">
-          <div>
-            <h2 id="pv-history-heading" className="pv-section-title">
-              Moje ostatnie oceny
-            </h2>
-            <p className="pv-section-sub">
-              Możesz skopiować dowolny wiersz w formacie TSV i wkleić go do Excela (Ctrl+V).
-            </p>
-          </div>
-        </div>
+      {/* --- Przełącznik: Historia ocen / Mój barek ------------------------- */}
+      <div className="pv-section-tabs" role="tablist" aria-label="Sekcje profilu">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSection === 'ratings'}
+          className={`pv-section-tabs__btn${activeSection === 'ratings' ? ' is-active' : ''}`}
+          onClick={() => setActiveSection('ratings')}
+        >
+          <span>Moje oceny</span>
+          <span className="pv-section-tabs__count">{ratings.length}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSection === 'bar'}
+          className={`pv-section-tabs__btn${activeSection === 'bar' ? ' is-active' : ''}`}
+          onClick={() => setActiveSection('bar')}
+        >
+          <Bookmark size={15} aria-hidden="true" />
+          <span>Mój barek</span>
+          <span className="pv-section-tabs__count">{barItems.length}</span>
+        </button>
+      </div>
 
-        {ratings.length === 0 ? (
-          <div className="pv-state">
-            <p className="pv-state__text">
-              Nie masz jeszcze żadnych ocen. Wybierz trunek w zakładce Baza i dodaj pierwszą ocenę.
-            </p>
+      {activeSection === 'ratings' ? (
+        /* --- Lista ostatnich ocen ------------------------------------------ */
+        <section className="pv-history" aria-labelledby="pv-history-heading">
+          <div className="pv-section-head">
+            <div>
+              <h2 id="pv-history-heading" className="pv-section-title">
+                Moje ostatnie oceny
+              </h2>
+              <p className="pv-section-sub">
+                Możesz skopiować dowolny wiersz w formacie TSV i wkleić go do Excela (Ctrl+V).
+              </p>
+            </div>
           </div>
-        ) : (
-          <ul className="pv-ratings-list">
-            {ratings.map((rating) => {
-              const drink = rating.drink;
-              const notes = getRatingNotes(rating);
-              const vfm = getRatingValueForMoney(rating);
-              const isCopied = copiedRatingId === rating.id;
-              const points10 = round(rating.normalized_score / 10, 2);
 
-              return (
-                <li key={rating.id} className="pv-rating-card">
-                  <div className="pv-rating-card__top">
-                    <div className="pv-rating-card__info">
-                      <div className="pv-rating-card__badges">
-                        {drink && (
-                          <span
-                            className={`pv-cat pv-cat--${drink.category.toLowerCase()}`}
-                          >
-                            {getCategoryLabel(drink.category)}
+          {ratings.length === 0 ? (
+            <div className="pv-state">
+              <p className="pv-state__text">
+                Nie masz jeszcze żadnych ocen. Wybierz trunek w zakładce Baza i dodaj pierwszą ocenę.
+              </p>
+            </div>
+          ) : (
+            <ul className="pv-ratings-list">
+              {ratings.map((rating) => {
+                const drink = rating.drink;
+                const notes = getRatingNotes(rating);
+                const vfm = getRatingValueForMoney(rating);
+                const isCopied = copiedRatingId === rating.id;
+                const points10 = round(rating.normalized_score / 10, 2);
+                const servingStyle =
+                  typeof rating.details.serving_style === 'string'
+                    ? rating.details.serving_style
+                    : null;
+                const wouldBuyAgain =
+                  typeof rating.details.would_buy_again === 'string'
+                    ? rating.details.would_buy_again
+                    : null;
+
+                return (
+                  <li key={rating.id} className="pv-rating-card">
+                    <div className="pv-rating-card__top">
+                      <div className="pv-rating-card__info">
+                        <div className="pv-rating-card__badges">
+                          {drink && (
+                            <span
+                              className={`pv-cat pv-cat--${drink.category.toLowerCase()}`}
+                            >
+                              {getCategoryLabel(drink.category)}
+                            </span>
+                          )}
+                          <span className="pv-pill">
+                            {rating.mode === 'pro' ? 'Tryb Pro' : 'Tryb Prosty'}
                           </span>
+                          <span className="pv-pill">{formatIsoDate(rating.created_at)}</span>
+                          {servingStyle && <span className="pv-pill">{servingStyle}</span>}
+                          {wouldBuyAgain && BUY_AGAIN_LABELS[wouldBuyAgain] && (
+                            <span className="pv-pill">
+                              {BUY_AGAIN_LABELS[wouldBuyAgain]}
+                            </span>
+                          )}
+                        </div>
+
+                        {drink ? (
+                          <button
+                            type="button"
+                            className="pv-drink-link"
+                            onClick={() => onSelectDrink(drink)}
+                          >
+                            {drink.brand && (
+                              <span className="pv-drink-link__brand">{drink.brand}</span>
+                            )}
+                            <span className="pv-drink-link__name">{drink.name}</span>
+                          </button>
+                        ) : (
+                          <p className="pv-drink-missing">Usunięty trunek</p>
                         )}
-                        <span className="pv-pill">
-                          {rating.mode === 'pro' ? 'Tryb Pro' : 'Tryb Prosty'}
-                        </span>
-                        <span className="pv-pill">{formatIsoDate(rating.created_at)}</span>
                       </div>
 
-                      {drink ? (
+                      <div className="pv-rating-card__score">
+                        <span className="pv-rating-card__num">
+                          {rating.normalized_score.toLocaleString('pl-PL', {
+                            maximumFractionDigits: 1,
+                          })}
+                        </span>
+                        <span className="pv-rating-card__sub">
+                          / 100 (
+                          {points10.toLocaleString('pl-PL', {
+                            maximumFractionDigits: 2,
+                          })}
+                          /10)
+                        </span>
+                      </div>
+                    </div>
+
+                    {vfm !== null && (
+                      <p className="pv-rating-card__meta">
+                        Jakość / cena:{' '}
+                        <strong>
+                          {vfm.toLocaleString('pl-PL', { maximumFractionDigits: 2 })}
+                        </strong>
+                      </p>
+                    )}
+
+                    {notes.length > 0 && (
+                      <ul className="pv-notes" aria-label="Nuty smakowe">
+                        {notes.map((note) => (
+                          <li key={note} className="pv-notes__tag">
+                            {note}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    {rating.comment && (
+                      <p className="pv-rating-card__comment">{rating.comment}</p>
+                    )}
+
+                    {drink && (
+                      <div className="pv-rating-card__actions">
                         <button
                           type="button"
-                          className="pv-drink-link"
-                          onClick={() => onSelectDrink(drink)}
+                          className={`pv-copy-btn${isCopied ? ' is-copied' : ''}`}
+                          onClick={() => void handleCopyExcel(rating)}
                         >
-                          {drink.brand && (
-                            <span className="pv-drink-link__brand">{drink.brand}</span>
+                          {isCopied ? (
+                            <>
+                              <Check size={15} aria-hidden="true" />
+                              <span>Skopiowano wiersz!</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy size={15} aria-hidden="true" />
+                              <span>Kopiuj wiersz do Excela</span>
+                            </>
                           )}
-                          <span className="pv-drink-link__name">{drink.name}</span>
                         </button>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      ) : (
+        /* --- Mój barek ----------------------------------------------------- */
+        <section className="pv-bar" aria-labelledby="pv-bar-heading">
+          <div className="pv-section-head">
+            <div>
+              <h2 id="pv-bar-heading" className="pv-section-title">
+                Mój barek
+              </h2>
+              <p className="pv-section-sub">
+                Zarządzaj swoimi butelkami, wypitymi pozycjami i listą życzeń.
+              </p>
+            </div>
+          </div>
+
+          <div className="pv-bar-filters" role="group" aria-label="Status w barku">
+            {BAR_STATUS_OPTIONS.map((opt) => {
+              const active = barFilter === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`pv-bar-filter-btn${active ? ' is-active' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => setBarFilter(opt.value)}
+                >
+                  <span>{opt.label}</span>
+                  <span className="pv-bar-filter-btn__count">
+                    {barCounts[opt.value]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {barLoading ? (
+            <div className="pv-state" role="status" aria-live="polite">
+              Ładowanie zawartości barku…
+            </div>
+          ) : barError ? (
+            <div className="pv-state pv-state--error" role="alert">
+              <p className="pv-state__text">{barError}</p>
+            </div>
+          ) : filteredBarItems.length === 0 ? (
+            <div className="pv-state">
+              <p className="pv-state__text">
+                {barFilter === 'in_bar'
+                  ? 'Nie masz jeszcze żadnych trunków w barku. Kliknij „+ Barek” przy wybranym trunku w zakładce Baza.'
+                  : barFilter === 'finished'
+                    ? 'Brak pozycji oznaczonych jako wypite.'
+                    : 'Twoja lista „Chcę spróbować” jest pusta.'}
+              </p>
+            </div>
+          ) : (
+            <ul className="pv-bar-list">
+              {filteredBarItems.map((item) => {
+                const drink = item.drink;
+                const isPending = barPendingIds.has(item.drink_id);
+
+                return (
+                  <li key={item.drink_id} className="pv-bar-card">
+                    <div className="pv-bar-card__main">
+                      {drink ? (
+                        <>
+                          <div className="pv-rating-card__badges">
+                            <span
+                              className={`pv-cat pv-cat--${drink.category.toLowerCase()}`}
+                            >
+                              {getCategoryLabel(drink.category)}
+                            </span>
+                            {drink.style && (
+                              <span className="pv-pill">{drink.style}</span>
+                            )}
+                            {drink.abv !== null && (
+                              <span className="pv-pill">
+                                {drink.abv.toLocaleString('pl-PL', {
+                                  maximumFractionDigits: 2,
+                                })}
+                                %
+                              </span>
+                            )}
+                            {drink.price !== null && (
+                              <span className="pv-pill">
+                                {drink.price.toLocaleString('pl-PL', {
+                                  maximumFractionDigits: 2,
+                                })}{' '}
+                                zł
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="pv-bar-card__title-group">
+                            {drink.brand && (
+                              <span className="pv-drink-link__brand">
+                                {drink.brand}
+                              </span>
+                            )}
+                            <h3 className="pv-bar-card__name">{drink.name}</h3>
+                          </div>
+                        </>
                       ) : (
                         <p className="pv-drink-missing">Usunięty trunek</p>
                       )}
                     </div>
 
-                    <div className="pv-rating-card__score">
-                      <span className="pv-rating-card__num">
-                        {rating.normalized_score.toLocaleString('pl-PL', {
-                          maximumFractionDigits: 1,
-                        })}
-                      </span>
-                      <span className="pv-rating-card__sub">
-                        / 100 ({points10.toLocaleString('pl-PL', { maximumFractionDigits: 2 })}/10)
-                      </span>
-                    </div>
-                  </div>
+                    <div className="pv-bar-card__controls">
+                      <select
+                        className="pv-bar-select"
+                        aria-label={`Status dla ${drink?.name ?? 'trunku'}`}
+                        value={item.status}
+                        disabled={isPending}
+                        onChange={(e: ChangeEvent<HTMLSelectElement>) =>
+                          onUpdateBarStatus(
+                            item.drink_id,
+                            e.target.value as BarStatus,
+                          )
+                        }
+                      >
+                        {BAR_STATUS_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
 
-                  {vfm !== null && (
-                    <p className="pv-rating-card__meta">
-                      Jakość / cena:{' '}
-                      <strong>
-                        {vfm.toLocaleString('pl-PL', { maximumFractionDigits: 2 })}
-                      </strong>
-                    </p>
-                  )}
+                      {drink && (
+                        <button
+                          type="button"
+                          className="pv-btn pv-btn--primary pv-btn--compact"
+                          onClick={() => onSelectDrink(drink)}
+                        >
+                          <Star size={14} aria-hidden="true" />
+                          <span>Oceń</span>
+                        </button>
+                      )}
 
-                  {notes.length > 0 && (
-                    <ul className="pv-notes" aria-label="Nuty smakowe">
-                      {notes.map((note) => (
-                        <li key={note} className="pv-notes__tag">
-                          {note}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-
-                  {rating.comment && (
-                    <p className="pv-rating-card__comment">{rating.comment}</p>
-                  )}
-
-                  {drink && (
-                    <div className="pv-rating-card__actions">
                       <button
                         type="button"
-                        className={`pv-copy-btn${isCopied ? ' is-copied' : ''}`}
-                        onClick={() => void handleCopyExcel(rating)}
+                        className="pv-btn pv-btn--secondary pv-btn--compact"
+                        disabled={isPending}
+                        onClick={() => onRemoveFromBar(item.drink_id)}
+                        aria-label={`Usuń ${drink?.name ?? 'trunek'} z barku`}
                       >
-                        {isCopied ? (
-                          <>
-                            <Check size={15} aria-hidden="true" />
-                            <span>Skopiowano wiersz!</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy size={15} aria-hidden="true" />
-                            <span>Kopiuj wiersz do Excela</span>
-                          </>
-                        )}
+                        <Trash2 size={14} aria-hidden="true" />
                       </button>
                     </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
     </section>
   );
 };

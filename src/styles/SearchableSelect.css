@@ -1,0 +1,199 @@
+/* ==========================================================================
+   SearchableSelect (Lista z wyszukiwaniem i flagami) – Mycohol
+   ========================================================================== */
+
+.ss {
+  position: relative;
+  width: 100%;
+}
+
+.ss-control {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.ss-prefix-icon {
+  position: absolute;
+  left: 0.75rem;
+  font-size: 1.05rem;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.ss-input {
+  width: 100%;
+  min-height: 2.625rem;
+  padding: 0.5rem 3.5rem 0.5rem 0.75rem;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--mc-text);
+  background: var(--mc-surface-2);
+  border: 1px solid var(--mc-border);
+  border-radius: 10px;
+  transition: border-color 0.15s ease;
+}
+
+.ss-input.has-prefix {
+  padding-left: 2.35rem;
+}
+
+.ss-input::placeholder {
+  color: var(--mc-muted);
+}
+
+.ss-input:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--mc-amber) 45%, var(--mc-border));
+}
+
+.ss-input:focus-visible {
+  outline: 2px solid var(--mc-amber);
+  outline-offset: 2px;
+}
+
+.ss-input:disabled {
+  opacity: 0.6;
+}
+
+.ss-clear,
+.ss-toggle {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  color: var(--mc-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.ss-toggle {
+  right: 0.375rem;
+}
+
+.ss-clear {
+  right: 2.125rem;
+}
+
+.ss-clear:hover,
+.ss-toggle:hover:not(:disabled) {
+  color: var(--mc-text);
+  background: rgb(255 255 255 / 0.08);
+}
+
+.ss-chevron {
+  transition: transform 0.15s ease;
+}
+
+.ss-chevron.is-rotated {
+  transform: rotate(180deg);
+}
+
+/* --- Lista rozwijana ------------------------------------------------------ */
+.ss-popover {
+  position: absolute;
+  top: calc(100% + 0.375rem);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  background: var(--mc-surface);
+  border: 1px solid color-mix(in srgb, var(--mc-amber) 45%, var(--mc-border));
+  border-radius: 12px;
+  box-shadow: 0 16px 36px rgb(0 0 0 / 0.55);
+  overflow: hidden;
+}
+
+.ss-list {
+  max-height: 14.5rem;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0.3125rem;
+  list-style: none;
+}
+
+.ss-group-label {
+  padding: 0.4375rem 0.625rem 0.25rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mc-amber);
+}
+
+.ss-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5625rem;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0.375rem 0.625rem;
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  color: var(--mc-text);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.ss-option.is-highlighted {
+  background: var(--mc-surface-2);
+}
+
+.ss-option.is-selected {
+  color: var(--mc-amber);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--mc-amber) 12%, var(--mc-surface-2));
+}
+
+.ss-option--custom {
+  border-top: 1px solid var(--mc-border);
+  margin-top: 0.25rem;
+  padding-top: 0.5rem;
+  color: var(--mc-muted);
+}
+
+.ss-option--custom strong {
+  color: var(--mc-amber);
+}
+
+.ss-option__icon {
+  flex: none;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.ss-option__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ss-option__check {
+  flex: none;
+  color: var(--mc-amber);
+}
+
+.ss-empty {
+  padding: 0.875rem 0.75rem;
+  font-size: 0.84375rem;
+  text-align: center;
+  color: var(--mc-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ss-input,
+  .ss-clear,
+  .ss-toggle,
+  .ss-chevron {
+    transition: none;
+  }
+}

@@ -41,6 +41,7 @@ interface RawDrinkJoin {
   name: string;
   price: number | string | null;
   abv: number | string | null;
+  age?: number | string | null;
   image_url: string | null;
   created_by: string | null;
   created_at: string;
@@ -92,6 +93,7 @@ const normalizeRatingRow = (row: RawRatingRow): RatingRecord => {
         name: rawDrink.name,
         price: toOptionalNumber(rawDrink.price),
         abv: toOptionalNumber(rawDrink.abv),
+        age: toOptionalNumber(rawDrink.age),
         image_url: rawDrink.image_url,
         created_by: rawDrink.created_by,
         created_at: rawDrink.created_at,
@@ -133,6 +135,7 @@ const RATINGS_SELECT = `
     name,
     price,
     abv,
+    age,
     image_url,
     created_by,
     created_at

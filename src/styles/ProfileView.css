@@ -1111,6 +1111,13 @@
   pointer-events: none;
 }
 
+.pv-profile__cta-row {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--mc-border);
+}
+
 .pv-tier {
   padding: 0.125rem 0.5625rem;
   font-size: 0.725rem;

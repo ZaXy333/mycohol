@@ -1,21 +1,25 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import type { ChangeEvent, FormEvent, MouseEvent } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { X } from 'lucide-react';
+import { GitMerge, X } from 'lucide-react';
 import {
   DRINK_CATEGORIES,
-  DRINK_SERVINGS,
   createDrink,
   updateDrink,
   type DrinkCategory,
   type DrinkRecord,
 } from '../lib/drinks';
 import {
+  getCountriesForCategory,
+  getStylesForCategory,
+} from '../utils/drinkCatalog';
+import {
   WHISKY_REGIONS,
   WHISKY_TYPES,
   formatWhiskyStyle,
   parseWhiskyClassification,
 } from '../utils/whisky';
+import SearchableSelect, { type SearchableOption } from './SearchableSelect';
 import '../styles/AddDrinkModal.css';
 
 export interface AddDrinkModalProps {
@@ -24,10 +28,22 @@ export interface AddDrinkModalProps {
   editingDrink?: DrinkRecord | null;
   /** Domyślna kategoria przy dodawaniu nowego trunku (np. z zasad grupy). */
   defaultCategory?: DrinkCategory;
+  /** Czy dostępna jest opcja ręcznego scalenia z innym trunkiem. */
+  canMerge?: boolean;
+  onRequestMerge?: (drink: DrinkRecord) => void;
   onClose: () => void;
   onCreated?: (drink: DrinkRecord) => void;
   onUpdated?: (drink: DrinkRecord) => void;
 }
+
+const BRAND_META_BY_CATEGORY: Readonly<
+  Record<DrinkCategory, { label: string; placeholder: string }>
+> = {
+  beer: { label: 'Browar', placeholder: 'np. Browar Amber' },
+  whisky: { label: 'Destylarnia / Marka', placeholder: 'np. Dalmore' },
+  wine: { label: 'Winnica / Producent', placeholder: 'np. Antinori' },
+  other: { label: 'Marka / Producent', placeholder: 'np. Havana Club' },
+};
 
 const parseOptionalNumber = (raw: string): number | null | 'invalid' => {
   const trimmed = raw.trim().replace(',', '.');
@@ -37,9 +53,23 @@ const parseOptionalNumber = (raw: string): number | null | 'invalid' => {
   return parsed;
 };
 
+const parseOptionalAge = (raw: string): number | null | 'invalid' => {
+  const trimmed = raw.trim();
+  if (trimmed === '') return null;
+  if (!/^\d+$/.test(trimmed)) return 'invalid';
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) return 'invalid';
+  return parsed;
+};
+
 const toDrinkCategory = (raw: string | undefined): DrinkCategory => {
   const lower = (raw ?? '').toLowerCase();
-  if (lower === 'beer' || lower === 'whisky' || lower === 'wine' || lower === 'other') {
+  if (
+    lower === 'beer' ||
+    lower === 'whisky' ||
+    lower === 'wine' ||
+    lower === 'other'
+  ) {
     return lower;
   }
   return 'beer';
@@ -49,6 +79,8 @@ const AddDrinkModal = ({
   user,
   editingDrink = null,
   defaultCategory,
+  canMerge = false,
+  onRequestMerge,
   onClose,
   onCreated,
   onUpdated,
@@ -76,8 +108,14 @@ const AddDrinkModal = ({
       : '',
   );
   const [whiskyType, setWhiskyType] = useState(() => initialWhisky?.type ?? '');
-  const [whiskyRegion, setWhiskyRegion] = useState(() => initialWhisky?.region ?? '');
-  const [serving, setServing] = useState(() => editingDrink?.serving ?? '');
+  const [whiskyRegion, setWhiskyRegion] = useState(
+    () => initialWhisky?.region ?? '',
+  );
+  const [age, setAge] = useState(() =>
+    editingDrink?.age !== null && editingDrink?.age !== undefined
+      ? String(editingDrink.age)
+      : '',
+  );
   const [country, setCountry] = useState(() => editingDrink?.country ?? '');
   const [brand, setBrand] = useState(() => editingDrink?.brand ?? '');
   const [name, setName] = useState(() => editingDrink?.name ?? '');
@@ -94,7 +132,9 @@ const AddDrinkModal = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Jeśli edytowana whisky ma niestandardowy typ/region spoza domyślnej listy, zachowaj go w opcjach
+  const brandMeta = BRAND_META_BY_CATEGORY[category];
+  const isNas = age.trim() === '';
+
   const whiskyTypeOptions = useMemo(() => {
     const list: string[] = [...WHISKY_TYPES];
     if (whiskyType && !list.includes(whiskyType)) {
@@ -111,8 +151,63 @@ const AddDrinkModal = ({
     return list;
   }, [whiskyRegion]);
 
+  const styleOptions = useMemo<SearchableOption[]>(() => {
+    const base = getStylesForCategory(category);
+    const list: SearchableOption[] = base.map((label) => ({
+      value: label,
+      label,
+    }));
+    const current = style.trim();
+    if (
+      current &&
+      !list.some((item) => item.value.toLowerCase() === current.toLowerCase())
+    ) {
+      list.unshift({ value: current, label: current });
+    }
+    return list;
+  }, [category, style]);
+
+  const countryOptions = useMemo<SearchableOption[]>(() => {
+    const { popular, rest } = getCountriesForCategory(category);
+    const popularGroupLabel =
+      category === 'whisky'
+        ? 'Najczęstsze dla whisky'
+        : category === 'beer'
+          ? 'Najczęstsze dla piwa'
+          : category === 'wine'
+            ? 'Najczęstsze dla wina'
+            : 'Najczęstsze';
+
+    const items: SearchableOption[] = [
+      ...popular.map((c) => ({
+        value: c.name,
+        label: c.name,
+        icon: c.flag,
+        keywords: c.aliases,
+        group: popularGroupLabel,
+      })),
+      ...rest.map((c) => ({
+        value: c.name,
+        label: c.name,
+        icon: c.flag,
+        keywords: c.aliases,
+        group: 'Pozostałe kraje',
+      })),
+    ];
+
+    const current = country.trim();
+    if (
+      current &&
+      !items.some((item) => item.value.toLowerCase() === current.toLowerCase())
+    ) {
+      items.unshift({ value: current, label: current, group: 'Wybrany' });
+    }
+    return items;
+  }, [category, country]);
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if (event.key === 'Escape' && !saving) {
         onClose();
       }
@@ -151,6 +246,12 @@ const AddDrinkModal = ({
       return;
     }
 
+    const parsedAge = category === 'whisky' ? parseOptionalAge(age) : null;
+    if (parsedAge === 'invalid') {
+      setError('Wiek whisky musi być liczbą całkowitą w przedziale 1–100.');
+      return;
+    }
+
     setSaving(true);
     try {
       const resolvedStyle =
@@ -161,12 +262,13 @@ const AddDrinkModal = ({
       const payload = {
         category,
         style: resolvedStyle,
-        serving,
+        serving: editingDrink?.serving ?? null,
         country,
         brand,
         name,
         price: parsedPrice,
         abv: parsedAbv,
+        age: parsedAge,
       };
 
       if (isEditing && editingDrink) {
@@ -246,25 +348,20 @@ const AddDrinkModal = ({
             </div>
 
             <div className="adm-field">
-              <label htmlFor={`${baseId}-serving`} className="adm-label">
-                Podanie
+              <label htmlFor={`${baseId}-brand`} className="adm-label">
+                {brandMeta.label}
               </label>
-              <select
-                id={`${baseId}-serving`}
+              <input
+                id={`${baseId}-brand`}
+                type="text"
                 className="adm-input"
-                value={serving}
-                onChange={(e: ChangeEvent<HTMLSelectElement>) =>
-                  setServing(e.target.value)
+                placeholder={brandMeta.placeholder}
+                value={brand}
+                onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                  setBrand(e.target.value)
                 }
                 disabled={saving}
-              >
-                <option value="">— wybierz —</option>
-                {DRINK_SERVINGS.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
 
             <div className="adm-field adm-field--full">
@@ -278,28 +375,25 @@ const AddDrinkModal = ({
                 id={`${baseId}-name`}
                 type="text"
                 className="adm-input"
-                placeholder="np. 16 YO Single Malt, Atak Chmielu"
+                placeholder={
+                  category === 'whisky'
+                    ? 'np. 18 Sherry Cask Matured'
+                    : category === 'beer'
+                      ? 'np. Atak Chmielu'
+                      : 'np. Chianti Classico Riserva'
+                }
                 value={name}
-                onChange={(e: ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
+                onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                  setName(e.target.value)
+                }
                 required
                 disabled={saving}
                 autoFocus
               />
-            </div>
-
-            <div className="adm-field">
-              <label htmlFor={`${baseId}-brand`} className="adm-label">
-                Marka / Browar / Destylarnia
-              </label>
-              <input
-                id={`${baseId}-brand`}
-                type="text"
-                className="adm-input"
-                placeholder="np. Lagavulin, Pinta"
-                value={brand}
-                onChange={(e: ChangeEvent<HTMLInputElement>) => setBrand(e.target.value)}
-                disabled={saving}
-              />
+              <p className="adm-hint">
+                Sama nazwa edycji/produktu — bez powtarzania marki (np. 18 Sherry
+                Cask Matured).
+              </p>
             </div>
 
             {category === 'whisky' ? (
@@ -347,20 +441,55 @@ const AddDrinkModal = ({
                     ))}
                   </select>
                 </div>
+
+                <div className="adm-field adm-field--full">
+                  <label htmlFor={`${baseId}-age`} className="adm-label">
+                    Wiek (lata)
+                  </label>
+                  <div className="adm-age-row">
+                    <input
+                      id={`${baseId}-age`}
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={100}
+                      step={1}
+                      className="adm-input adm-age-input"
+                      placeholder="np. 12"
+                      value={age}
+                      onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                        setAge(e.target.value)
+                      }
+                      disabled={saving}
+                    />
+                    <button
+                      type="button"
+                      className={`adm-nas-btn${isNas ? ' is-active' : ''}`}
+                      aria-pressed={isNas}
+                      onClick={() => setAge('')}
+                      disabled={saving}
+                    >
+                      Nie podano / NAS
+                    </button>
+                  </div>
+                </div>
               </>
             ) : (
               <div className="adm-field">
                 <label htmlFor={`${baseId}-style`} className="adm-label">
                   Styl
                 </label>
-                <input
+                <SearchableSelect
                   id={`${baseId}-style`}
-                  type="text"
-                  className="adm-input"
-                  placeholder="np. Jasny Lager, IPA, Cabernet Sauvignon"
                   value={style}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                    setStyle(e.target.value)
+                  onChange={setStyle}
+                  options={styleOptions}
+                  placeholder={
+                    category === 'beer'
+                      ? 'Wybierz lub wpisz styl (np. IPA, Pils)…'
+                      : category === 'wine'
+                        ? 'Wybierz lub wpisz styl (np. Czerwone wytrawne)…'
+                        : 'Wybierz lub wpisz styl…'
                   }
                   disabled={saving}
                 />
@@ -371,14 +500,17 @@ const AddDrinkModal = ({
               <label htmlFor={`${baseId}-country`} className="adm-label">
                 Pochodzenie (Kraj)
               </label>
-              <input
+              <SearchableSelect
                 id={`${baseId}-country`}
-                type="text"
-                className="adm-input"
-                placeholder="np. Polska, Szkocja, Włochy"
                 value={country}
-                onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                  setCountry(e.target.value)
+                onChange={setCountry}
+                options={countryOptions}
+                placeholder={
+                  category === 'whisky'
+                    ? 'Wybierz lub wpisz (np. Szkocja, Irlandia, USA)…'
+                    : category === 'beer'
+                      ? 'Wybierz lub wpisz (np. Polska, Czechy, Niemcy)…'
+                      : 'Wybierz lub wpisz kraj…'
                 }
                 disabled={saving}
               />
@@ -419,7 +551,9 @@ const AddDrinkModal = ({
                   className="adm-input"
                   placeholder="np. 5.5"
                   value={abv}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => setAbv(e.target.value)}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                    setAbv(e.target.value)
+                  }
                   disabled={saving}
                 />
               </div>
@@ -433,27 +567,41 @@ const AddDrinkModal = ({
           )}
 
           <footer className="adm-footer">
-            <button
-              type="button"
-              className="adm-btn adm-btn--secondary"
-              onClick={onClose}
-              disabled={saving}
-            >
-              Anuluj
-            </button>
-            <button
-              type="submit"
-              className="adm-btn adm-btn--primary"
-              disabled={saving}
-            >
-              {saving
-                ? isEditing
-                  ? 'Zapisywanie…'
-                  : 'Dodawanie…'
-                : isEditing
-                  ? 'Zapisz zmiany'
-                  : 'Dodaj trunek'}
-            </button>
+            {isEditing && editingDrink && canMerge && onRequestMerge && (
+              <button
+                type="button"
+                className="adm-merge-btn"
+                onClick={() => onRequestMerge(editingDrink)}
+                disabled={saving}
+              >
+                <GitMerge size={15} aria-hidden="true" />
+                <span>Scal z innym trunkiem</span>
+              </button>
+            )}
+
+            <div className="adm-footer__actions">
+              <button
+                type="button"
+                className="adm-btn adm-btn--secondary"
+                onClick={onClose}
+                disabled={saving}
+              >
+                Anuluj
+              </button>
+              <button
+                type="submit"
+                className="adm-btn adm-btn--primary"
+                disabled={saving}
+              >
+                {saving
+                  ? isEditing
+                    ? 'Zapisywanie…'
+                    : 'Dodawanie…'
+                  : isEditing
+                    ? 'Zapisz zmiany'
+                    : 'Dodaj trunek'}
+              </button>
+            </div>
           </footer>
         </form>
       </div>

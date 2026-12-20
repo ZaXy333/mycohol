@@ -1,26 +1,19 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { ChangeEvent, FormEvent, MouseEvent } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { Calendar, Check, Copy, Pencil, Plus, Trash2, X } from 'lucide-react';
-import {
-  deleteRating,
-  getCategoryLabel,
-  updateRatingDate,
-  type DrinkCategoryFilter,
-  type DrinkRecord,
-} from '../lib/drinks';
+import { ArrowRight, Check, Pencil, Plus, X } from 'lucide-react';
 import {
   fetchOrCreateProfile,
   updateUserProfile,
   type ProfileRecord,
 } from '../lib/profile';
+import { fetchUserRatings, type RatingRecord } from '../lib/ratings';
 import {
-  fetchUserRatings,
-  formatSavedRatingForExcel,
-  getRatingNotes,
-  getRatingValueForMoney,
-  type RatingRecord,
-} from '../lib/ratings';
+  formatDatePl,
+  getRatingDateSource,
+  parseDateValue,
+  toIsoDateInput,
+} from '../utils/date';
 import {
   MAX_PROFILE_TAGS,
   PROFILE_TAG_CATEGORIES,
@@ -30,35 +23,10 @@ import {
   type ProfileTag,
   type ProfileTagType,
 } from '../utils/profileTags';
-import {
-  formatDatePl,
-  getRatingDateSource,
-  parseDateValue,
-  toIsoDateInput,
-} from '../utils/date';
-import { getTier, getTierLabel, round } from '../utils/scoring';
-import ConfirmModal from './ConfirmModal';
-import PolishDatePicker from './PolishDatePicker';
+import { round } from '../utils/scoring';
 import '../styles/ProfileView.css';
 
 type HeatmapWeeks = 12 | 26 | 52;
-type RatingsSortOrder = 'newest' | 'oldest';
-
-const HISTORY_CATEGORIES: ReadonlyArray<{
-  value: DrinkCategoryFilter;
-  label: string;
-}> = [
-  { value: 'all', label: 'Wszystkie' },
-  { value: 'beer', label: 'Piwo' },
-  { value: 'whisky', label: 'Whisky' },
-  { value: 'wine', label: 'Wino' },
-];
-
-const BUY_AGAIN_LABELS: Record<string, string> = {
-  yes: 'Kupię ponownie: Tak',
-  maybe: 'Kupię ponownie: Może',
-  no: 'Kupię ponownie: Nie',
-};
 
 interface HeatmapDay {
   key: string;
@@ -93,9 +61,6 @@ const toLocalDayKey = (date: Date): string => toIsoDateInput(date);
 
 const formatDisplayDate = (date: Date): string => formatDatePl(date);
 
-const formatRatingDate = (rating: RatingRecord): string =>
-  formatDatePl(getRatingDateSource(rating));
-
 const pluralizeRatings = (count: number): string => {
   if (count === 0) return 'brak ocen';
   if (count === 1) return '1 ocena';
@@ -122,7 +87,6 @@ const buildHeatmapWeeks = (
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  // Poniedziałek = 0 ... Niedziela = 6
   const todayWeekday = (today.getDay() + 6) % 7;
   const endSunday = new Date(today);
   endSunday.setDate(today.getDate() + (6 - todayWeekday));
@@ -173,52 +137,23 @@ const buildHeatmapWeeks = (
   return { weeks, totalInRange };
 };
 
-const copyTextToClipboard = async (text: string): Promise<boolean> => {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    /* fallback poniżej */
-  }
-  try {
-    const area = document.createElement('textarea');
-    area.value = text;
-    area.className = 'pv-clipboard-proxy';
-    area.setAttribute('readonly', '');
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(area);
-    return ok;
-  } catch {
-    return false;
-  }
-};
-
 export interface ProfileViewProps {
   user: User;
   refreshKey: number;
-  onSelectDrink: (drink: DrinkRecord) => void;
-  onEditRating: (rating: RatingRecord) => void;
-  onRatingsChanged: () => void;
+  onOpenMyRatings?: () => void;
   onProfileUpdated?: (profile: ProfileRecord) => void;
 }
 
 const ProfileView = ({
   user,
   refreshKey,
-  onSelectDrink,
-  onEditRating,
-  onRatingsChanged,
+  onOpenMyRatings,
   onProfileUpdated,
 }: ProfileViewProps) => {
   const usernameId = useId();
   const bioId = useId();
   const customTagId = useId();
   const editModalTitleId = useId();
-  const historySortId = useId();
 
   const [profile, setProfile] = useState<ProfileRecord | null>(null);
   const [ratings, setRatings] = useState<RatingRecord[]>([]);
@@ -237,19 +172,6 @@ const ProfileView = ({
   const [profileSaved, setProfileSaved] = useState(false);
 
   const [weeksRange, setWeeksRange] = useState<HeatmapWeeks>(26);
-  const [historyCategory, setHistoryCategory] = useState<DrinkCategoryFilter>('all');
-  const [historySort, setHistorySort] = useState<RatingsSortOrder>('newest');
-  const [editingDateId, setEditingDateId] = useState<string | null>(null);
-  const [savingDateId, setSavingDateId] = useState<string | null>(null);
-  const [copiedRatingId, setCopiedRatingId] = useState<string | null>(null);
-  const [pendingDeleteRating, setPendingDeleteRating] = useState<RatingRecord | null>(
-    null,
-  );
-  const [deletingRatingId, setDeletingRatingId] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const copyTimerRef = useRef<number | undefined>(undefined);
-
-  useEffect(() => () => window.clearTimeout(copyTimerRef.current), []);
 
   useEffect(() => {
     let active = true;
@@ -392,62 +314,6 @@ const ProfileView = ({
     }
   };
 
-  const handleCopyExcel = useCallback(async (rating: RatingRecord) => {
-    const row = formatSavedRatingForExcel(rating);
-    if (!row) return;
-    const ok = await copyTextToClipboard(row);
-    if (!ok) return;
-    setCopiedRatingId(rating.id);
-    window.clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = window.setTimeout(() => setCopiedRatingId(null), 2200);
-  }, []);
-
-  const confirmDeleteRating = useCallback(async () => {
-    if (!pendingDeleteRating) return;
-    const rating = pendingDeleteRating;
-    setActionError(null);
-    setDeletingRatingId(rating.id);
-    try {
-      await deleteRating(rating.id, user);
-      setRatings((prev) => prev.filter((item) => item.id !== rating.id));
-      setPendingDeleteRating(null);
-      onRatingsChanged();
-    } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : 'Nie udało się usunąć oceny.',
-      );
-      setPendingDeleteRating(null);
-    } finally {
-      setDeletingRatingId(null);
-    }
-  }, [pendingDeleteRating, user, onRatingsChanged]);
-
-  const handleQuickDateChange = useCallback(
-    async (ratingId: string, nextIsoDay: string) => {
-      setActionError(null);
-      setSavingDateId(ratingId);
-      try {
-        const savedIso = await updateRatingDate(ratingId, nextIsoDay, user);
-        setRatings((prev) =>
-          prev.map((item) =>
-            item.id === ratingId
-              ? { ...item, created_at: savedIso, tasting_date: undefined }
-              : item,
-          ),
-        );
-        setEditingDateId(null);
-        onRatingsChanged();
-      } catch (err) {
-        setActionError(
-          err instanceof Error ? err.message : 'Nie udało się zmienić daty oceny.',
-        );
-      } finally {
-        setSavingDateId(null);
-      }
-    },
-    [user, onRatingsChanged],
-  );
-
   const stats = useMemo(() => {
     const total = ratings.length;
     const uniqueDrinks = new Set(ratings.map((r) => r.drink_id)).size;
@@ -481,37 +347,6 @@ const ProfileView = ({
     [stats.countsByDay, weeksRange],
   );
 
-  const historyCounts = useMemo(() => {
-    const map: Record<DrinkCategoryFilter, number> = {
-      all: ratings.length,
-      beer: 0,
-      whisky: 0,
-      wine: 0,
-    };
-    for (const r of ratings) {
-      const cat = r.drink?.category.toLowerCase();
-      if (cat === 'beer' || cat === 'whisky' || cat === 'wine') {
-        map[cat] += 1;
-      }
-    }
-    return map;
-  }, [ratings]);
-
-  const visibleRatings = useMemo(() => {
-    const filtered =
-      historyCategory === 'all'
-        ? ratings
-        : ratings.filter(
-            (r) => r.drink?.category.toLowerCase() === historyCategory,
-          );
-
-    return [...filtered].sort((a, b) => {
-      const ta = parseDateValue(getRatingDateSource(a))?.getTime() ?? 0;
-      const tb = parseDateValue(getRatingDateSource(b))?.getTime() ?? 0;
-      return historySort === 'newest' ? tb - ta : ta - tb;
-    });
-  }, [ratings, historyCategory, historySort]);
-
   if (loading) {
     return (
       <div className="pv-state" role="status" aria-live="polite">
@@ -524,7 +359,11 @@ const ProfileView = ({
     return (
       <div className="pv-state pv-state--error" role="alert">
         <p className="pv-state__text">{error}</p>
-        <button type="button" className="pv-btn pv-btn--secondary" onClick={handleRetry}>
+        <button
+          type="button"
+          className="pv-btn pv-btn--secondary"
+          onClick={handleRetry}
+        >
           Spróbuj ponownie
         </button>
       </div>
@@ -631,7 +470,9 @@ const ProfileView = ({
             <span className="pv-stat__label">Średnia ocena</span>
             <span className="pv-stat__value">
               {stats.avgScore !== null
-                ? `${stats.avgScore.toLocaleString('pl-PL', { maximumFractionDigits: 1 })} / 100`
+                ? `${stats.avgScore.toLocaleString('pl-PL', {
+                    maximumFractionDigits: 1,
+                  })} / 100`
                 : '–'}
             </span>
           </div>
@@ -650,16 +491,23 @@ const ProfileView = ({
               Aktywność degustacyjna
             </h2>
             <p className="pv-section-sub">
-              {pluralizeRatings(heatmap.totalInRange)} w ostatnich {weeksRange} tygodniach
+              {pluralizeRatings(heatmap.totalInRange)} w ostatnich {weeksRange}{' '}
+              tygodniach
             </p>
           </div>
 
-          <div className="pv-range-switch" role="group" aria-label="Zakres heatmapy">
+          <div
+            className="pv-range-switch"
+            role="group"
+            aria-label="Zakres heatmapy"
+          >
             {([12, 26, 52] as const).map((w) => (
               <button
                 key={w}
                 type="button"
-                className={`pv-range-switch__btn${weeksRange === w ? ' is-active' : ''}`}
+                className={`pv-range-switch__btn${
+                  weeksRange === w ? ' is-active' : ''
+                }`}
                 aria-pressed={weeksRange === w}
                 onClick={() => setWeeksRange(w)}
               >
@@ -710,290 +558,20 @@ const ProfileView = ({
           <span className="pv-hm__cell pv-hm__cell--l4" />
           <span>Więcej</span>
         </div>
-      </section>
 
-      {/* --- Lista ostatnich ocen -------------------------------------------- */}
-      <section className="pv-history" aria-labelledby="pv-history-heading">
-        <div className="pv-section-head">
-          <div>
-            <h2 id="pv-history-heading" className="pv-section-title">
-              Moje ostatnie oceny
-            </h2>
-            <p className="pv-section-sub">
-              Najedź i kliknij datę, aby szybko ją zmienić, albo skopiuj wiersz do Excela.
-            </p>
-          </div>
-        </div>
-
-        {ratings.length > 0 && (
-          <div className="pv-history-controls">
-            <div className="pv-history-filters" role="group" aria-label="Filtruj oceny po kategorii">
-              {HISTORY_CATEGORIES.map((cat) => {
-                const active = historyCategory === cat.value;
-                return (
-                  <button
-                    key={cat.value}
-                    type="button"
-                    className={`pv-history-filter-btn${active ? ' is-active' : ''}`}
-                    aria-pressed={active}
-                    onClick={() => setHistoryCategory(cat.value)}
-                  >
-                    <span>{cat.label}</span>
-                    <span className="pv-history-filter-btn__count">
-                      {historyCounts[cat.value]}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="pv-history-sort">
-              <label htmlFor={historySortId} className="pv-history-sort__label">
-                Sortuj:
-              </label>
-              <select
-                id={historySortId}
-                className="pv-history-sort__select"
-                value={historySort}
-                onChange={(e: ChangeEvent<HTMLSelectElement>) =>
-                  setHistorySort(e.target.value as RatingsSortOrder)
-                }
-              >
-                <option value="newest">Od najnowszych</option>
-                <option value="oldest">Od najstarszych</option>
-              </select>
-            </div>
-          </div>
-        )}
-
-        {actionError && (
-          <p className="pv-banner pv-banner--error" role="alert">
-            {actionError}
-          </p>
-        )}
-
-        {ratings.length === 0 ? (
-          <div className="pv-state">
-            <p className="pv-state__text">
-              Nie masz jeszcze żadnych ocen. Wybierz trunek w zakładce Baza i dodaj pierwszą ocenę.
-            </p>
-          </div>
-        ) : visibleRatings.length === 0 ? (
-          <div className="pv-state">
-            <p className="pv-state__text">
-              Brak ocen w wybranej kategorii.
-            </p>
+        {onOpenMyRatings && (
+          <div className="pv-profile__cta-row">
             <button
               type="button"
               className="pv-btn pv-btn--secondary"
-              onClick={() => setHistoryCategory('all')}
+              onClick={onOpenMyRatings}
             >
-              Pokaż wszystkie
+              <span>Przejdź do Moich ocen ({stats.total})</span>
+              <ArrowRight size={15} aria-hidden="true" />
             </button>
           </div>
-        ) : (
-          <ul className="pv-ratings-list">
-            {visibleRatings.map((rating) => {
-              const drink = rating.drink;
-              const notes = getRatingNotes(rating);
-              const vfm = getRatingValueForMoney(rating);
-              const isCopied = copiedRatingId === rating.id;
-              const points10 = round(rating.normalized_score / 10, 2);
-              const servingStyle =
-                typeof rating.details.serving_style === 'string'
-                  ? rating.details.serving_style
-                  : null;
-              const wouldBuyAgain =
-                typeof rating.details.would_buy_again === 'string'
-                  ? rating.details.would_buy_again
-                  : null;
-              const isEditingDate = editingDateId === rating.id;
-              const isSavingDate = savingDateId === rating.id;
-              const isoDay = toIsoDateInput(getRatingDateSource(rating));
-
-              return (
-                <li key={rating.id} className="pv-rating-card">
-                  <div className="pv-rating-card__top">
-                    <div className="pv-rating-card__info">
-                      <div className="pv-rating-card__badges">
-                        {drink && (
-                          <span
-                            className={`pv-cat pv-cat--${drink.category.toLowerCase()}`}
-                          >
-                            {getCategoryLabel(drink.category)}
-                          </span>
-                        )}
-                        <span className="pv-pill">
-                          {rating.mode === 'pro' ? 'Tryb Pro' : 'Tryb Prosty'}
-                        </span>
-                        <span className={`pv-tier pv-tier--${getTier(points10)}`}>
-                          {getTierLabel(getTier(points10))}
-                        </span>
-                        {isEditingDate ? (
-                          <div className="pv-inline-date">
-                            <PolishDatePicker
-                              value={isoDay}
-                              defaultOpen
-                              disabled={isSavingDate}
-                              onChange={(nextIso) =>
-                                void handleQuickDateChange(rating.id, nextIso)
-                              }
-                              onClose={() => setEditingDateId(null)}
-                            />
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            className="pv-date-pill"
-                            title="Kliknij, aby zmienić datę oceny"
-                            disabled={isSavingDate}
-                            onClick={() => setEditingDateId(rating.id)}
-                          >
-                            <Calendar
-                              size={12}
-                              className="pv-date-pill__icon"
-                              aria-hidden="true"
-                            />
-                            <span>
-                              {isSavingDate
-                                ? 'Zapisywanie…'
-                                : formatRatingDate(rating)}
-                            </span>
-                            <span className="pv-date-pill__hint">Zmień</span>
-                          </button>
-                        )}
-                        {servingStyle && <span className="pv-pill">{servingStyle}</span>}
-                        {wouldBuyAgain && BUY_AGAIN_LABELS[wouldBuyAgain] && (
-                          <span className="pv-pill">
-                            {BUY_AGAIN_LABELS[wouldBuyAgain]}
-                          </span>
-                        )}
-                      </div>
-
-                      {drink ? (
-                        <button
-                          type="button"
-                          className="pv-drink-link"
-                          onClick={() => onSelectDrink(drink)}
-                        >
-                          {drink.brand && (
-                            <span className="pv-drink-link__brand">{drink.brand}</span>
-                          )}
-                          <span className="pv-drink-link__name">{drink.name}</span>
-                        </button>
-                      ) : (
-                        <p className="pv-drink-missing">Usunięty trunek</p>
-                      )}
-                    </div>
-
-                    <div className="pv-rating-card__score">
-                      <span className="pv-rating-card__num">
-                        {rating.normalized_score.toLocaleString('pl-PL', {
-                          maximumFractionDigits: 1,
-                        })}
-                      </span>
-                      <span className="pv-rating-card__sub">
-                        / 100 (
-                        {points10.toLocaleString('pl-PL', {
-                          maximumFractionDigits: 2,
-                        })}
-                        /10)
-                      </span>
-                    </div>
-                  </div>
-
-                  {vfm !== null && (
-                    <p className="pv-rating-card__meta">
-                      Jakość / cena:{' '}
-                      <strong>
-                        {vfm.toLocaleString('pl-PL', { maximumFractionDigits: 2 })}
-                      </strong>
-                    </p>
-                  )}
-
-                  {notes.length > 0 && (
-                    <ul className="pv-notes" aria-label="Nuty smakowe">
-                      {notes.map((note) => (
-                        <li key={note} className="pv-notes__tag">
-                          {note}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-
-                  {rating.comment && (
-                    <p className="pv-rating-card__comment">{rating.comment}</p>
-                  )}
-
-                  <div className="pv-rating-card__actions">
-                    {drink && (
-                      <>
-                        <button
-                          type="button"
-                          className={`pv-copy-btn${isCopied ? ' is-copied' : ''}`}
-                          onClick={() => void handleCopyExcel(rating)}
-                        >
-                          {isCopied ? (
-                            <>
-                              <Check size={15} aria-hidden="true" />
-                              <span>Skopiowano wiersz!</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy size={15} aria-hidden="true" />
-                              <span>Kopiuj wiersz do Excela</span>
-                            </>
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
-                          className="pv-copy-btn"
-                          onClick={() => onEditRating(rating)}
-                          disabled={deletingRatingId === rating.id}
-                        >
-                          <Pencil size={14} aria-hidden="true" />
-                          <span>Edytuj</span>
-                        </button>
-                      </>
-                    )}
-
-                    <button
-                      type="button"
-                      className="pv-copy-btn pv-copy-btn--danger"
-                      onClick={() => setPendingDeleteRating(rating)}
-                      disabled={deletingRatingId === rating.id}
-                    >
-                      <Trash2 size={14} aria-hidden="true" />
-                      <span>
-                        {deletingRatingId === rating.id ? 'Usuwanie…' : 'Usuń'}
-                      </span>
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
         )}
       </section>
-
-      <ConfirmModal
-        open={pendingDeleteRating !== null}
-        title="Usuń ocenę"
-        message={
-          pendingDeleteRating
-            ? `Czy na pewno chcesz usunąć ocenę dla „${
-                pendingDeleteRating.drink
-                  ? `${pendingDeleteRating.drink.brand ? `${pendingDeleteRating.drink.brand} ` : ''}${pendingDeleteRating.drink.name}`
-                  : 'tego trunku'
-              }”? Tej operacji nie można cofnąć.`
-            : ''
-        }
-        confirmLabel="Usuń ocenę"
-        loading={deletingRatingId !== null}
-        onConfirm={() => void confirmDeleteRating()}
-        onCancel={() => setPendingDeleteRating(null)}
-      />
 
       {/* --- Modal: Edycja profilu i tagów upodobań -------------------------- */}
       {editing && (
@@ -1024,7 +602,11 @@ const ProfileView = ({
               </button>
             </header>
 
-            <form className="pv-modal-form" onSubmit={handleSaveProfile} noValidate>
+            <form
+              className="pv-modal-form"
+              onSubmit={handleSaveProfile}
+              noValidate
+            >
               <div className="pv-field">
                 <label htmlFor={usernameId} className="pv-field__label">
                   Nazwa użytkownika (nick)
@@ -1090,7 +672,11 @@ const ProfileView = ({
                   </ul>
                 )}
 
-                <div className="pv-tag-cats" role="tablist" aria-label="Kategoria tagów">
+                <div
+                  className="pv-tag-cats"
+                  role="tablist"
+                  aria-label="Kategoria tagów"
+                >
                   {PROFILE_TAG_CATEGORIES.map((cat) => {
                     const isActive = activeTagType === cat.type;
                     return (

@@ -7,7 +7,6 @@ export type BarStatus = 'in_bar' | 'finished' | 'wishlist';
 
 export const BAR_STATUS_OPTIONS: ReadonlyArray<{ value: BarStatus; label: string }> = [
   { value: 'in_bar', label: 'Mam w barku' },
-  { value: 'finished', label: 'Wypite' },
   { value: 'wishlist', label: 'Chcę spróbować' },
 ];
 
@@ -34,6 +33,7 @@ interface RawDrinkJoin {
   name: string;
   price: number | string | null;
   abv: number | string | null;
+  age?: number | string | null;
   image_url: string | null;
   created_by: string | null;
   created_at: string;
@@ -60,6 +60,7 @@ const BAR_SELECT = `
     name,
     price,
     abv,
+    age,
     image_url,
     created_by,
     created_at
@@ -97,6 +98,7 @@ const normalizeBarRow = (row: RawBarRow): BarItemRecord => {
         name: rawDrink.name,
         price: toOptionalNumber(rawDrink.price),
         abv: toOptionalNumber(rawDrink.abv),
+        age: toOptionalNumber(rawDrink.age),
         image_url: rawDrink.image_url,
         created_by: rawDrink.created_by,
         created_at: rawDrink.created_at,

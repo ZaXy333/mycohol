@@ -767,15 +767,8 @@ const ActiveSessionView = ({
               )}
             </div>
 
-            {(activeDrink.serving ||
-              activeDrink.abv !== null ||
-              effectivePrice !== null) && (
+            {(activeDrink.abv !== null || effectivePrice !== null) && (
               <ul className="asv-stage__meta">
-                {activeDrink.serving && (
-                  <li>
-                    Podanie: <strong>{activeDrink.serving}</strong>
-                  </li>
-                )}
                 {activeDrink.abv !== null && (
                   <li>
                     ABV:{' '}

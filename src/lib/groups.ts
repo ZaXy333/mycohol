@@ -136,6 +136,7 @@ interface RawDrinkJoin {
   name: string;
   price: number | string | null;
   abv: number | string | null;
+  age?: number | string | null;
   image_url: string | null;
   created_by: string | null;
   created_at: string;
@@ -231,6 +232,7 @@ const normalizeDrink = (raw: RawDrinkJoin | null): DrinkRecord | null => {
     name: raw.name,
     price: toOptionalNumber(raw.price),
     abv: toOptionalNumber(raw.abv),
+    age: toOptionalNumber(raw.age),
     image_url: raw.image_url,
     created_by: raw.created_by,
     created_at: raw.created_at,
@@ -513,6 +515,7 @@ const SESSION_DRINK_SELECT = `
     name,
     price,
     abv,
+    age,
     image_url,
     created_by,
     created_at
@@ -693,6 +696,7 @@ const SESSION_SELECT = `
     name,
     price,
     abv,
+    age,
     image_url,
     created_by,
     created_at

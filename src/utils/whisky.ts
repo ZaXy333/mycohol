@@ -27,15 +27,14 @@ export const WHISKY_REGIONS = [
   'Tennessee',
 ] as const;
 
-export type WhiskyAgeFilter = 'all' | '10+' | '12+' | '15+' | '18+' | 'nas';
+export type WhiskyAgeFilter = 'all' | 'nas' | 'up_to_10' | '12_15' | '16+';
 
 export const WHISKY_AGE_OPTIONS: ReadonlyArray<{ value: WhiskyAgeFilter; label: string }> = [
-  { value: 'all', label: 'Wiek: Dowolny' },
-  { value: '10+', label: '10+ lat' },
-  { value: '12+', label: '12+ lat' },
-  { value: '15+', label: '15+ lat' },
-  { value: '18+', label: '18+ lat' },
-  { value: 'nas', label: 'NAS (bez wieku)' },
+  { value: 'all', label: 'Wiek: Wszystkie' },
+  { value: 'nas', label: 'Nie podano (NAS)' },
+  { value: 'up_to_10', label: 'do 10 lat' },
+  { value: '12_15', label: '12–15 lat' },
+  { value: '16+', label: '16+ lat' },
 ];
 
 export interface WhiskyClassification {
@@ -227,13 +226,32 @@ export const extractWhiskyAge = (name: string): number | null => {
   return null;
 };
 
-export const matchesWhiskyAge = (name: string, filter: WhiskyAgeFilter): boolean => {
+export const resolveWhiskyAge = (drink: {
+  age?: number | null;
+  name: string;
+}): number | null => {
+  if (typeof drink.age === 'number' && Number.isFinite(drink.age) && drink.age > 0) {
+    return Math.round(drink.age);
+  }
+  return extractWhiskyAge(drink.name);
+};
+
+export const matchesWhiskyAge = (
+  drink: { age?: number | null; name: string },
+  filter: WhiskyAgeFilter,
+): boolean => {
   if (filter === 'all') return true;
-  const age = extractWhiskyAge(name);
+  const age = resolveWhiskyAge(drink);
   if (filter === 'nas') return age === null;
   if (age === null) return false;
-  const minAge = Number(filter.replace('+', ''));
-  return age >= minAge;
+  switch (filter) {
+    case 'up_to_10':
+      return age <= 10;
+    case '12_15':
+      return age >= 12 && age <= 15;
+    case '16+':
+      return age >= 16;
+  }
 };
 
 /**
@@ -246,6 +264,7 @@ export const parseWhiskyClassification = (drink: {
   brand?: string | null;
   name: string;
   country?: string | null;
+  age?: number | null;
 }): WhiskyClassification => {
   const rawStyle = drink.style?.trim() ?? '';
   const styleLower = rawStyle.toLowerCase();
@@ -303,7 +322,7 @@ export const parseWhiskyClassification = (drink: {
   return {
     type,
     region,
-    age: extractWhiskyAge(drink.name),
+    age: resolveWhiskyAge(drink),
   };
 };
 

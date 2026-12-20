@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { ArrowDown, ArrowUp, Download, Trophy, Users } from 'lucide-react';
 import {
+  formatDrinkTitle,
   getCategoryLabel,
   type DrinkCategoryFilter,
   type DrinkRecord,
@@ -28,7 +29,7 @@ import {
 } from '../utils/scoring';
 import '../styles/Leaderboard.css';
 
-type RankingScope = 'global' | 'group' | 'mine';
+type RankingScope = 'global' | 'group';
 type SortKey = 'score' | 'value_for_money' | 'price' | 'date';
 type ViewMode = 'all' | 'top10' | 'down10';
 
@@ -60,6 +61,19 @@ const fmtNumber = (value: number, digits = 2): string =>
   value.toLocaleString('pl-PL', { maximumFractionDigits: digits });
 
 const fmtDate = (iso: string): string => formatDatePl(iso);
+
+const formatDateCardParts = (
+  iso: string,
+): { dayMonth: string; year: string } => {
+  const date = parseDateValue(iso);
+  if (!date) return { dayMonth: '–', year: '' };
+  const dd = String(date.getDate()).padStart(2, '0');
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  return {
+    dayMonth: `${dd}.${mm}`,
+    year: String(date.getFullYear()),
+  };
+};
 
 const pluralizeRatings = (count: number): string => {
   if (count === 1) return '1 ocena';
@@ -139,12 +153,11 @@ const exportEntriesToCsv = (entries: LeaderboardEntry[], scope: RankingScope): v
 };
 
 export interface LeaderboardProps {
-  userId: string;
   refreshKey: number;
   onSelectDrink: (drink: DrinkRecord) => void;
 }
 
-const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) => {
+const Leaderboard = ({ refreshKey, onSelectDrink }: LeaderboardProps) => {
   const sortSelectId = useId();
   const groupSelectId = useId();
 
@@ -209,7 +222,7 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
     return sessionIdsByGroup.get(activeGroup.id) ?? new Set<string>();
   }, [activeGroup, sessionIdsByGroup]);
 
-  /** Oceny odfiltrowane po zakresie (Globalny / Grupowy / Moje oceny) i z podpiętym trunkiem. */
+  /** Oceny odfiltrowane po zakresie (Globalny / Grupowy) i z podpiętym trunkiem. */
   const scopedEntries = useMemo<LeaderboardEntry[]>(() => {
     if (scope === 'group' && !activeGroup) return [];
 
@@ -227,7 +240,6 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
 
     for (const row of ratings) {
       if (!row.drink) continue;
-      if (scope === 'mine' && row.user_id !== userId) continue;
       if (
         scope === 'group' &&
         (!row.session_id || !activeGroupSessionIds.has(row.session_id))
@@ -284,7 +296,7 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
     }
 
     return list;
-  }, [ratings, scope, userId, activeGroup, activeGroupSessionIds]);
+  }, [ratings, scope, activeGroup, activeGroupSessionIds]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<DrinkCategoryFilter, number> = {
@@ -372,7 +384,7 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
         </button>
       </div>
 
-      {/* --- Zakres (Globalny / Grupowy / Moje oceny) i widok (Pełna / TOP 10 / DOWN 10) --- */}
+      {/* --- Zakres (Globalny / Grupowy) i widok (Pełna / TOP 10 / DOWN 10) --- */}
       <div className="lb-bar">
         <div className="lb-segment" role="group" aria-label="Zakres rankingu">
           <button
@@ -391,14 +403,6 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
           >
             <Users size={14} aria-hidden="true" />
             <span>Grupowy</span>
-          </button>
-          <button
-            type="button"
-            className={`lb-segment__btn${scope === 'mine' ? ' is-active' : ''}`}
-            aria-pressed={scope === 'mine'}
-            onClick={() => setScope('mine')}
-          >
-            Moje oceny
           </button>
         </div>
 
@@ -522,19 +526,19 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
         <div className="lb-state">
           <Trophy size={28} className="lb-state__icon" aria-hidden="true" />
           <p className="lb-state__text">
-            {scope === 'mine'
-              ? 'Nie masz jeszcze żadnych ocen dla wybranego filtra. Przejdź do zakładki Baza, aby ocenić trunek.'
-              : scope === 'group'
-                ? myGroups.length === 0
-                  ? 'Dołącz do grupy w zakładce Grupy, aby zobaczyć ranking grupowy.'
-                  : 'Wybrana grupa nie ma jeszcze ocen z sesji degustacyjnych pasujących do tego filtra.'
-                : 'Brak ocen pasujących do wybranego filtra.'}
+            {scope === 'group'
+              ? myGroups.length === 0
+                ? 'Dołącz do grupy w zakładce Grupy, aby zobaczyć ranking grupowy.'
+                : 'Wybrana grupa nie ma jeszcze ocen z sesji degustacyjnych pasujących do tego filtra.'
+              : 'Brak ocen pasujących do wybranego filtra.'}
           </p>
         </div>
       ) : (
         <ol className="lb-list">
           {visibleEntries.map((entry, idx) => {
             const rank = idx + 1;
+            const isRankedSort =
+              sortBy === 'score' || sortBy === 'value_for_money';
             const rankVariant =
               viewMode === 'down10'
                 ? 'down'
@@ -545,6 +549,8 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
                     : rank === 3
                       ? 'bronze'
                       : 'default';
+            const dateParts =
+              sortBy === 'date' ? formatDateCardParts(entry.latestDate) : null;
 
             return (
               <li key={entry.drink.id} className="lb-item">
@@ -553,12 +559,33 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
                   className="lb-row"
                   onClick={() => onSelectDrink(entry.drink)}
                 >
-                  <span
-                    className={`lb-rank lb-rank--${rankVariant}`}
-                    aria-label={`Pozycja ${rank}`}
-                  >
-                    #{rank}
-                  </span>
+                  {isRankedSort ? (
+                    <span
+                      className={`lb-rank lb-rank--${rankVariant}`}
+                      aria-label={`Pozycja ${rank}`}
+                    >
+                      #{rank}
+                    </span>
+                  ) : sortBy === 'date' && dateParts ? (
+                    <span
+                      className="lb-date-card"
+                      aria-label={`Data oceny: ${fmtDate(entry.latestDate)}`}
+                    >
+                      <span className="lb-date-card__dm">
+                        {dateParts.dayMonth}
+                      </span>
+                      <span className="lb-date-card__year">
+                        {dateParts.year}
+                      </span>
+                    </span>
+                  ) : (
+                    <span
+                      className="lb-rank lb-rank--neutral"
+                      aria-label="Cena"
+                    >
+                      zł
+                    </span>
+                  )}
 
                   <div className="lb-info">
                     <div className="lb-info__tags">
@@ -579,10 +606,9 @@ const Leaderboard = ({ userId, refreshKey, onSelectDrink }: LeaderboardProps) =>
                     </div>
 
                     <div className="lb-info__title-group">
-                      {entry.drink.brand && (
-                        <span className="lb-info__brand">{entry.drink.brand}</span>
-                      )}
-                      <h2 className="lb-info__name">{entry.drink.name}</h2>
+                      <h2 className="lb-info__name">
+                        {formatDrinkTitle(entry.drink)}
+                      </h2>
                     </div>
 
                     <div className="lb-meta">

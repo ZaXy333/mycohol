@@ -38,6 +38,8 @@ export interface RatingFormValue {
   notes: string[];
   /** Sposób podania wybrany przy ocenie (`details.serving_style`). */
   servingStyle: string | null;
+  /** Szkło wybrane przy ocenie whisky (`details.glassware`). */
+  glassware: string | null;
   /** Czy użytkownik kupiłby trunek ponownie (`details.would_buy_again`). */
   wouldBuyAgain: WouldBuyAgain | null;
   /** Data oceny w formacie YYYY-MM-DD (ustawiana w trybie edycji). */
@@ -77,9 +79,29 @@ type SimpleState = Record<SimpleField, string>;
 
 const SERVING_STYLES_BY_CATEGORY: Readonly<Record<ProCategoryKey, readonly string[]>> = {
   whisky: ['Czysta (neat)', 'Z kroplą wody', 'Z lodem', 'W drinku'],
-  beer: ['Butelka', 'Puszka', 'Kran/Lane', 'Szkło'],
+  beer: ['Butelka', 'Puszka', 'Lane (z kranu)'],
   wine: ['Schłodzone', 'Temperatura pokojowa'],
   generic: ['Czyste', 'Z lodem', 'Schłodzone', 'W drinku'],
+};
+
+const WHISKY_GLASSWARE_OPTIONS: readonly string[] = [
+  'Glencairn',
+  'Szklanka (Tumbler)',
+  'Kieliszek degustacyjny',
+  'Inne',
+];
+
+const normalizeServingStyle = (
+  raw: unknown,
+  category: ProCategoryKey,
+): string | null => {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (category === 'beer' && (trimmed === 'Kran/Lane' || trimmed === 'Lane')) {
+    return 'Lane (z kranu)';
+  }
+  return trimmed;
 };
 
 const BUY_AGAIN_OPTIONS: ReadonlyArray<{ value: WouldBuyAgain; label: string }> = [
@@ -522,9 +544,12 @@ const RatingForm = ({
       ? rawNotes.filter((n): n is string => typeof n === 'string')
       : [];
   });
-  const [servingStyle, setServingStyle] = useState<string | null>(() => {
-    const raw = initialData?.details?.serving_style;
-    return typeof raw === 'string' && raw.trim() !== '' ? raw : null;
+  const [servingStyle, setServingStyle] = useState<string | null>(() =>
+    normalizeServingStyle(initialData?.details?.serving_style, proCategory),
+  );
+  const [glassware, setGlassware] = useState<string | null>(() => {
+    const raw = initialData?.details?.glassware;
+    return typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : null;
   });
   const [wouldBuyAgain, setWouldBuyAgain] = useState<WouldBuyAgain | null>(() => {
     const raw = initialData?.details?.would_buy_again;
@@ -600,23 +625,38 @@ const RatingForm = ({
       score,
       notes: activeNotes,
       servingStyle,
+      glassware: proCategory === 'whisky' ? glassware : null,
       wouldBuyAgain,
       tastedAt: tastedAt || null,
       comment,
     });
-  }, [rating, score, activeNotes, servingStyle, wouldBuyAgain, tastedAt, comment]);
+  }, [
+    rating,
+    score,
+    activeNotes,
+    servingStyle,
+    glassware,
+    proCategory,
+    wouldBuyAgain,
+    tastedAt,
+    comment,
+  ]);
 
   useEffect(() => () => window.clearTimeout(copyTimer.current), []);
 
   /* --- Kopiowanie do Excela ----------------------------------------------- */
   const handleCopy = useCallback(async () => {
     if (!rating) return;
-    const drinkForExcel = tastedAt ? { ...drink, date: tastedAt } : drink;
+    const drinkForExcel = {
+      ...drink,
+      serving: servingStyle ?? drink.serving,
+      ...(tastedAt ? { date: tastedAt } : {}),
+    };
     const ok = await copyToClipboard(formatRowForExcel(rating, drinkForExcel));
     setCopyStatus(ok ? 'copied' : 'error');
     window.clearTimeout(copyTimer.current);
     copyTimer.current = window.setTimeout(() => setCopyStatus('idle'), 2500);
-  }, [rating, drink, tastedAt]);
+  }, [rating, drink, servingStyle, tastedAt]);
 
   /* --- Zapis oceny -------------------------------------------------------- */
   const handleSubmit = useCallback(() => {
@@ -626,6 +666,7 @@ const RatingForm = ({
       score,
       notes: activeNotes,
       servingStyle,
+      glassware: proCategory === 'whisky' ? glassware : null,
       wouldBuyAgain,
       tastedAt: tastedAt || null,
       comment,
@@ -637,6 +678,8 @@ const RatingForm = ({
     submitting,
     activeNotes,
     servingStyle,
+    glassware,
+    proCategory,
     wouldBuyAgain,
     tastedAt,
     comment,
@@ -815,9 +858,37 @@ const RatingForm = ({
               </div>
             )}
 
+            {proCategory === 'whisky' && (
+              <div className="rf-choice-group">
+                <span className="rf-choice-group__label">Szkło</span>
+                <div className="rf-pills" role="group" aria-label="Szkło">
+                  {WHISKY_GLASSWARE_OPTIONS.map((option) => {
+                    const active = glassware === option;
+                    return (
+                      <button
+                        key={option}
+                        type="button"
+                        className={`rf-pill-btn${active ? ' is-active' : ''}`}
+                        aria-pressed={active}
+                        onClick={() => setGlassware(active ? null : option)}
+                      >
+                        {option}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="rf-choice-group">
-              <span className="rf-choice-group__label">Sposób podania</span>
-              <div className="rf-pills" role="group" aria-label="Sposób podania">
+              <span className="rf-choice-group__label">
+                {proCategory === 'beer' ? 'Podanie' : 'Sposób podania'}
+              </span>
+              <div
+                className="rf-pills"
+                role="group"
+                aria-label={proCategory === 'beer' ? 'Podanie' : 'Sposób podania'}
+              >
                 {servingOptions.map((option) => {
                   const active = servingStyle === option;
                   return (

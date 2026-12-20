@@ -32,7 +32,7 @@ import {
   type IngredientGroup,
   type IngredientRecord,
 } from '../lib/cocktails';
-import { getCategoryLabel, type DrinkRecord } from '../lib/drinks';
+import { formatDrinkTitle, getCategoryLabel, type DrinkRecord } from '../lib/drinks';
 import ConfirmModal from './ConfirmModal';
 import '../styles/BarView.css';
 
@@ -211,6 +211,8 @@ const BarView = ({
     return map;
   }, [barItems]);
 
+  const activeBottlesCount = barCounts.in_bar + barCounts.wishlist;
+
   const filteredBarItems = useMemo(
     () => barItems.filter((item) => item.status === bottleFilter),
     [barItems, bottleFilter],
@@ -308,7 +310,7 @@ const BarView = ({
         >
           <Bookmark size={16} aria-hidden="true" />
           <span>Moje butelki</span>
-          <span className="bv-tabs__count">{barItems.length}</span>
+          <span className="bv-tabs__count">{activeBottlesCount}</span>
         </button>
 
         <button
@@ -373,9 +375,7 @@ const BarView = ({
               <p className="bv-state__text">
                 {bottleFilter === 'in_bar'
                   ? 'Nie masz jeszcze żadnych butelek w barku. Kliknij „+ Barek” przy wybranym trunku w zakładce Baza.'
-                  : bottleFilter === 'finished'
-                    ? 'Brak pozycji oznaczonych jako wypite.'
-                    : 'Twoja lista życzeń (wishlist) jest pusta.'}
+                  : 'Twoja lista życzeń (Chcę spróbować) jest pusta.'}
               </p>
             </div>
           ) : (
@@ -417,12 +417,9 @@ const BarView = ({
                           </div>
 
                           <div className="bv-bottle-card__title-group">
-                            {drink.brand && (
-                              <span className="bv-bottle-card__brand">
-                                {drink.brand}
-                              </span>
-                            )}
-                            <h2 className="bv-bottle-card__name">{drink.name}</h2>
+                            <h2 className="bv-bottle-card__name">
+                              {formatDrinkTitle(drink)}
+                            </h2>
                           </div>
                         </>
                       ) : (

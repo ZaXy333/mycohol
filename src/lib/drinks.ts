@@ -23,10 +23,12 @@ export const getCategoryLabel = (category: string): string => {
 };
 
 /**
- * Zwraca czytelną nazwę trunku bez duplikowania marki, jeśli `name`
- * już zaczyna się od `brand` (np. marka "Tyskie", nazwa "Tyskie Gronie").
+ * Jednolity format nazwy trunku w UI:
+ * - brak `brand` → `name`
+ * - `name` już zaczyna się od `brand` (bez względu na wielkość liter) → `name`
+ * - w przeciwnym razie → `${brand} ${name}`
  */
-export const formatDrinkDisplayName = (drink: {
+export const formatDrinkTitle = (drink: {
   brand?: string | null;
   name: string;
 }): string => {
@@ -39,6 +41,8 @@ export const formatDrinkDisplayName = (drink: {
   return `${brand} ${name}`;
 };
 
+export const formatDrinkDisplayName = formatDrinkTitle;
+
 export interface DrinkRecord {
   id: string;
   category: string;
@@ -49,6 +53,7 @@ export interface DrinkRecord {
   name: string;
   price: number | null;
   abv: number | null;
+  age: number | null;
   image_url: string | null;
   created_by: string | null;
   created_at: string;
@@ -63,6 +68,7 @@ export interface NewDrinkInput {
   name: string;
   price?: number | null;
   abv?: number | null;
+  age?: number | null;
 }
 
 interface RawDrinkRow {
@@ -75,6 +81,7 @@ interface RawDrinkRow {
   name: string;
   price: number | string | null;
   abv: number | string | null;
+  age?: number | string | null;
   image_url: string | null;
   created_by: string | null;
   created_at: string;
@@ -96,6 +103,7 @@ const normalizeDrinkRow = (row: RawDrinkRow): DrinkRecord => ({
   name: row.name,
   price: toOptionalNumber(row.price),
   abv: toOptionalNumber(row.abv),
+  age: toOptionalNumber(row.age),
   image_url: row.image_url,
   created_by: row.created_by,
   created_at: row.created_at,
@@ -112,10 +120,13 @@ export const toScoringDrink = (drink: DrinkRecord): Drink => ({
   abv: drink.abv,
 });
 
+const DRINK_COLUMNS =
+  'id, category, style, serving, country, brand, name, price, abv, age, image_url, created_by, created_at';
+
 export const fetchDrinks = async (): Promise<DrinkRecord[]> => {
   const { data, error } = await supabase
     .from('drinks')
-    .select('id, category, style, serving, country, brand, name, price, abv, image_url, created_by, created_at')
+    .select(DRINK_COLUMNS)
     .order('created_at', { ascending: false });
 
   if (error) {
@@ -131,8 +142,9 @@ export const createDrink = async (
 ): Promise<DrinkRecord> => {
   await ensureUserProfile(user);
 
+  const category = input.category.trim();
   const payload = {
-    category: input.category.trim(),
+    category,
     style: input.style?.trim() || null,
     serving: input.serving?.trim() || null,
     country: input.country?.trim() || null,
@@ -140,13 +152,14 @@ export const createDrink = async (
     name: input.name.trim(),
     price: input.price ?? null,
     abv: input.abv ?? null,
+    age: category.toLowerCase() === 'whisky' ? (input.age ?? null) : null,
     created_by: user.id,
   };
 
   const { data, error } = await supabase
     .from('drinks')
     .insert(payload)
-    .select('id, category, style, serving, country, brand, name, price, abv, image_url, created_by, created_at')
+    .select(DRINK_COLUMNS)
     .single();
 
   if (error) {
@@ -155,9 +168,6 @@ export const createDrink = async (
 
   return normalizeDrinkRow(data as RawDrinkRow);
 };
-
-const DRINK_COLUMNS =
-  'id, category, style, serving, country, brand, name, price, abv, image_url, created_by, created_at';
 
 const resolveDrinkUserId = async (user?: User): Promise<string> => {
   if (user) return user.id;
@@ -174,9 +184,10 @@ export const updateDrink = async (
   user?: User,
 ): Promise<DrinkRecord> => {
   const userId = await resolveDrinkUserId(user);
+  const category = input.category.trim();
 
   const payload = {
-    category: input.category.trim(),
+    category,
     style: input.style?.trim() || null,
     serving: input.serving?.trim() || null,
     country: input.country?.trim() || null,
@@ -184,6 +195,7 @@ export const updateDrink = async (
     name: input.name.trim(),
     price: input.price ?? null,
     abv: input.abv ?? null,
+    age: category.toLowerCase() === 'whisky' ? (input.age ?? null) : null,
   };
 
   const { data, error } = await supabase
@@ -204,6 +216,305 @@ export const updateDrink = async (
   }
 
   return normalizeDrinkRow(data as RawDrinkRow);
+};
+
+/** Szybki zapis ceny (również dla seedowanych butelek z `created_by === null`). */
+export const updateDrinkPrice = async (
+  drinkId: string,
+  price: number | null,
+): Promise<DrinkRecord> => {
+  const normalizedPrice =
+    typeof price === 'number' && Number.isFinite(price) && price >= 0 ? price : null;
+
+  const { data, error } = await supabase
+    .from('drinks')
+    .update({ price: normalizedPrice })
+    .eq('id', drinkId)
+    .select(DRINK_COLUMNS)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Nie udało się zapisać ceny: ${error.message}`);
+  }
+  if (!data) {
+    throw new Error(
+      'Nie udało się zapisać ceny (brak uprawnień lub polityki UPDATE RLS tabeli drinks).',
+    );
+  }
+
+  return normalizeDrinkRow(data as RawDrinkRow);
+};
+
+export const makeDuplicatePairKey = (idA: string, idB: string): string =>
+  idA < idB ? `${idA}::${idB}` : `${idB}::${idA}`;
+
+export const fetchIgnoredDuplicatePairs = async (): Promise<Set<string>> => {
+  const result = new Set<string>();
+  const { data, error } = await supabase
+    .from('ignored_duplicate_pairs')
+    .select('*');
+
+  if (error || !data) {
+    return result;
+  }
+
+  for (const row of data as Array<Record<string, unknown>>) {
+    const a =
+      row.drink_a_id ?? row.drink_id_a ?? row.drink_id_1 ?? row.first_drink_id;
+    const b =
+      row.drink_b_id ?? row.drink_id_b ?? row.drink_id_2 ?? row.second_drink_id;
+    if (typeof a === 'string' && typeof b === 'string' && a && b) {
+      result.add(makeDuplicatePairKey(a, b));
+    }
+  }
+
+  return result;
+};
+
+export const ignoreDuplicatePair = async (
+  idA: string,
+  idB: string,
+): Promise<void> => {
+  if (!idA || !idB || idA === idB) return;
+  const [minId, maxId] = idA < idB ? [idA, idB] : [idB, idA];
+
+  const candidatePayloads: Array<Record<string, unknown>> = [
+    { drink_a_id: minId, drink_b_id: maxId },
+    { drink_id_a: minId, drink_id_b: maxId },
+    { drink_id_1: minId, drink_id_2: maxId },
+  ];
+
+  let lastError: string | null = null;
+  for (const payload of candidatePayloads) {
+    const { error } = await supabase
+      .from('ignored_duplicate_pairs')
+      .insert(payload);
+
+    if (!error || error.code === '23505') {
+      return;
+    }
+
+    lastError = error.message;
+    const isColumnError =
+      error.code === '42703' ||
+      error.code === 'PGRST204' ||
+      error.message.toLowerCase().includes('column');
+    if (!isColumnError) {
+      break;
+    }
+  }
+
+  throw new Error(
+    `Nie udało się zapisać ignorowanej pary duplikatów: ${lastError ?? 'nieznany błąd'}`,
+  );
+};
+
+export interface MergeResolvedFields {
+  brand?: string | null;
+  name?: string;
+  style?: string | null;
+  country?: string | null;
+  age?: number | null;
+  abv?: number | null;
+  price?: number | null;
+  image_url?: string | null;
+}
+
+/**
+ * Bezpiecznie scala dwa trunki:
+ * 1. Przenosi WSZYSTKIE `ratings` z `deleteId` na `keepId` (żadna ocena nie ginie).
+ * 2. Przenosi `session_drinks`, `tasting_sessions` i `user_bar` (bez duplikatów kluczy).
+ * 3. Uzupełnia puste pola w `keepId` wartościami z `deleteId` oraz stosuje rozstrzygnięte sprzeczności.
+ * 4. Usuwa rekord `deleteId` z `drinks`.
+ */
+export const mergeDrinks = async (
+  keepId: string,
+  deleteId: string,
+  resolvedFields?: MergeResolvedFields,
+): Promise<DrinkRecord> => {
+  if (!keepId || !deleteId || keepId === deleteId) {
+    throw new Error('Wybierz dwa różne trunki do scalenia.');
+  }
+
+  const [keepRes, deleteRes] = await Promise.all([
+    supabase.from('drinks').select(DRINK_COLUMNS).eq('id', keepId).single(),
+    supabase.from('drinks').select(DRINK_COLUMNS).eq('id', deleteId).single(),
+  ]);
+
+  if (keepRes.error || !keepRes.data) {
+    throw new Error(
+      `Nie znaleziono docelowego trunku: ${keepRes.error?.message ?? 'brak danych'}`,
+    );
+  }
+  if (deleteRes.error || !deleteRes.data) {
+    throw new Error(
+      `Nie znaleziono scalanej pozycji: ${deleteRes.error?.message ?? 'brak danych'}`,
+    );
+  }
+
+  const keepDrink = normalizeDrinkRow(keepRes.data as RawDrinkRow);
+  const deleteDrink = normalizeDrinkRow(deleteRes.data as RawDrinkRow);
+
+  // 1. Przeniesienie WSZYSTKICH ratings z deleteId na keepId (bez usuwania żadnej oceny)
+  const { error: moveRatingsErr } = await supabase
+    .from('ratings')
+    .update({ drink_id: keepId })
+    .eq('drink_id', deleteId);
+
+  if (moveRatingsErr) {
+    throw new Error(`Nie udało się przenieść ocen: ${moveRatingsErr.message}`);
+  }
+
+  // 2. Przeniesienie session_drinks (z pominięciem duplikatów w tej samej sesji)
+  const [keepSdRes, deleteSdRes] = await Promise.all([
+    supabase.from('session_drinks').select('session_id').eq('drink_id', keepId),
+    supabase.from('session_drinks').select('id, session_id').eq('drink_id', deleteId),
+  ]);
+
+  if (!keepSdRes.error && !deleteSdRes.error) {
+    const existingSessions = new Set(
+      ((keepSdRes.data ?? []) as Array<{ session_id: string }>).map(
+        (s) => s.session_id,
+      ),
+    );
+    for (const row of (deleteSdRes.data ?? []) as Array<{
+      id: string;
+      session_id: string;
+    }>) {
+      if (existingSessions.has(row.session_id)) {
+        const { error } = await supabase
+          .from('session_drinks')
+          .delete()
+          .eq('id', row.id);
+        if (error) {
+          throw new Error(
+            `Nie udało się usunąć zduplikowanej pozycji w sesji: ${error.message}`,
+          );
+        }
+      } else {
+        const { error } = await supabase
+          .from('session_drinks')
+          .update({ drink_id: keepId })
+          .eq('id', row.id);
+        if (error) {
+          throw new Error(
+            `Nie udało się przenieść trunku w sesji: ${error.message}`,
+          );
+        }
+        existingSessions.add(row.session_id);
+      }
+    }
+  }
+
+  // Aktualizacja starszego FK tasting_sessions.drink_id (best-effort)
+  await supabase
+    .from('tasting_sessions')
+    .update({ drink_id: keepId })
+    .eq('drink_id', deleteId);
+
+  // 3. Przeniesienie user_bar (z pominięciem duplikatów)
+  const [keepBarRes, deleteBarRes] = await Promise.all([
+    supabase.from('user_bar').select('user_id').eq('drink_id', keepId),
+    supabase.from('user_bar').select('user_id').eq('drink_id', deleteId),
+  ]);
+
+  if (!keepBarRes.error && !deleteBarRes.error) {
+    const barUsers = new Set(
+      ((keepBarRes.data ?? []) as Array<{ user_id: string }>).map(
+        (b) => b.user_id,
+      ),
+    );
+    for (const row of (deleteBarRes.data ?? []) as Array<{ user_id: string }>) {
+      if (barUsers.has(row.user_id)) {
+        await supabase
+          .from('user_bar')
+          .delete()
+          .eq('user_id', row.user_id)
+          .eq('drink_id', deleteId);
+      } else {
+        await supabase
+          .from('user_bar')
+          .update({ drink_id: keepId })
+          .eq('user_id', row.user_id)
+          .eq('drink_id', deleteId);
+        barUsers.add(row.user_id);
+      }
+    }
+  }
+
+  // 4. Uzupełnienie pustych pól + zastosowanie wyborów z rozstrzygniętych sprzeczności
+  const fillPatch: Record<string, unknown> = {};
+  if (keepDrink.price === null && deleteDrink.price !== null) {
+    fillPatch.price = deleteDrink.price;
+  }
+  if (keepDrink.abv === null && deleteDrink.abv !== null) {
+    fillPatch.abv = deleteDrink.abv;
+  }
+  if (keepDrink.age === null && deleteDrink.age !== null) {
+    fillPatch.age = deleteDrink.age;
+  }
+  if (!keepDrink.style && deleteDrink.style) {
+    fillPatch.style = deleteDrink.style;
+  }
+  if (!keepDrink.country && deleteDrink.country) {
+    fillPatch.country = deleteDrink.country;
+  }
+  if (!keepDrink.brand && deleteDrink.brand) {
+    fillPatch.brand = deleteDrink.brand;
+  }
+  if (!keepDrink.image_url && deleteDrink.image_url) {
+    fillPatch.image_url = deleteDrink.image_url;
+  }
+
+  if (resolvedFields) {
+    if (resolvedFields.brand !== undefined) fillPatch.brand = resolvedFields.brand;
+    if (resolvedFields.name !== undefined && resolvedFields.name.trim()) {
+      fillPatch.name = resolvedFields.name.trim();
+    }
+    if (resolvedFields.style !== undefined) fillPatch.style = resolvedFields.style;
+    if (resolvedFields.country !== undefined) {
+      fillPatch.country = resolvedFields.country;
+    }
+    if (resolvedFields.age !== undefined) fillPatch.age = resolvedFields.age;
+    if (resolvedFields.abv !== undefined) fillPatch.abv = resolvedFields.abv;
+    if (resolvedFields.price !== undefined) fillPatch.price = resolvedFields.price;
+    if (resolvedFields.image_url !== undefined) {
+      fillPatch.image_url = resolvedFields.image_url;
+    }
+  }
+
+  let mergedDrink = keepDrink;
+  if (Object.keys(fillPatch).length > 0) {
+    const { data: updatedKeep, error: fillErr } = await supabase
+      .from('drinks')
+      .update(fillPatch)
+      .eq('id', keepId)
+      .select(DRINK_COLUMNS)
+      .maybeSingle();
+
+    if (fillErr) {
+      throw new Error(
+        `Nie udało się uzupełnić danych docelowego trunku: ${fillErr.message}`,
+      );
+    }
+    if (updatedKeep) {
+      mergedDrink = normalizeDrinkRow(updatedKeep as RawDrinkRow);
+    }
+  }
+
+  // 5. Usunięcie scalonego duplikatu z drinks
+  const { error: deleteErr } = await supabase
+    .from('drinks')
+    .delete()
+    .eq('id', deleteId);
+
+  if (deleteErr) {
+    throw new Error(
+      `Przeniesiono powiązania, ale nie udało się usunąć duplikatu: ${deleteErr.message}`,
+    );
+  }
+
+  return mergedDrink;
 };
 
 export const deleteDrink = async (drinkId: string, user?: User): Promise<void> => {
@@ -227,11 +538,12 @@ export const deleteDrink = async (drinkId: string, user?: User): Promise<void> =
 };
 
 const buildRatingDetails = (value: RatingFormValue): Record<string, unknown> => {
-  const { rating, score, notes, servingStyle, wouldBuyAgain } = value;
+  const { rating, score, notes, servingStyle, glassware, wouldBuyAgain } = value;
   if (!rating || !score) return {};
 
   const extraDetails: Record<string, unknown> = {};
   if (servingStyle) extraDetails.serving_style = servingStyle;
+  if (glassware) extraDetails.glassware = glassware;
   if (wouldBuyAgain) extraDetails.would_buy_again = wouldBuyAgain;
 
   if (rating.mode === 'pro' && score.mode === 'pro') {

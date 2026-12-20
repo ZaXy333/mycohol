@@ -12,7 +12,11 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { getCategoryLabel, type DrinkRecord } from '../lib/drinks';
+import {
+  formatDrinkTitle,
+  getCategoryLabel,
+  type DrinkRecord,
+} from '../lib/drinks';
 import {
   acceptFriendRequest,
   fetchFriendRatings,
@@ -452,6 +456,10 @@ const FriendsSection = ({
                   typeof rating.details.serving_style === 'string'
                     ? rating.details.serving_style
                     : null;
+                const glassware =
+                  typeof rating.details.glassware === 'string'
+                    ? rating.details.glassware
+                    : null;
                 const wouldBuyAgain =
                   typeof rating.details.would_buy_again === 'string'
                     ? rating.details.would_buy_again
@@ -473,6 +481,7 @@ const FriendsSection = ({
                             {rating.mode === 'pro' ? 'Tryb Pro' : 'Tryb Prosty'}
                           </span>
                           <span className="fs-pill">{formatRatingDate(rating)}</span>
+                          {glassware && <span className="fs-pill">{glassware}</span>}
                           {servingStyle && (
                             <span className="fs-pill">{servingStyle}</span>
                           )}
@@ -489,12 +498,9 @@ const FriendsSection = ({
                             className="fs-drink-link"
                             onClick={() => onSelectDrink(drink)}
                           >
-                            {drink.brand && (
-                              <span className="fs-drink-link__brand">
-                                {drink.brand}
-                              </span>
-                            )}
-                            <span className="fs-drink-link__name">{drink.name}</span>
+                            <span className="fs-drink-link__name">
+                              {formatDrinkTitle(drink)}
+                            </span>
                           </button>
                         ) : (
                           <p className="fs-drink-static">

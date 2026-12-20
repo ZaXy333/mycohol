@@ -13,6 +13,7 @@ export interface AppRouteState {
 
 const VALID_TABS: ReadonlySet<string> = new Set<AppTab>([
   'base',
+  'ratings',
   'ranking',
   'groups',
   'profile',

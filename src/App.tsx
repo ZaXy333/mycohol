@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ChangeEvent, FormEvent } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
   Info,
   LogOut,
+  Pencil,
   Play,
+  Plus,
+  User as UserIcon,
   Wine,
   X,
 } from 'lucide-react';
@@ -20,6 +25,8 @@ import BarView from './components/BarView';
 import DrinksList from './components/DrinksList';
 import GroupsView, { type OpenAddDrinkOptions } from './components/GroupsView';
 import Leaderboard from './components/Leaderboard';
+import MergeDrinksModal from './components/MergeDrinksModal';
+import MyRatingsView from './components/MyRatingsView';
 import ProfileView from './components/ProfileView';
 import RatingForm, {
   type RatingFormInitialData,
@@ -38,9 +45,10 @@ import {
   deleteDrink,
   fetchDrinks,
   fetchUserRatingForDrink,
-  formatDrinkDisplayName,
+  formatDrinkTitle,
   getCategoryLabel,
   toScoringDrink,
+  updateDrinkPrice,
   updateRating,
   type DrinkCategory,
   type DrinkRecord,
@@ -63,6 +71,7 @@ import {
   type AppRouteState,
   type GroupsSubTab,
 } from './utils/router';
+import { resolveWhiskyAge } from './utils/whisky';
 import './styles/App.css';
 
 interface RatingSessionContext {
@@ -85,10 +94,19 @@ interface ToastNotice {
 const MINIMIZED_SESSION_STORAGE_KEY = 'mycohol.minimizedSession';
 
 const formatDrinkLabel = (drink: DrinkRecord): string =>
-  formatDrinkDisplayName(drink);
+  formatDrinkTitle(drink);
+
+const parseBannerPrice = (raw: string): number | null | 'invalid' => {
+  const trimmed = raw.trim().replace(',', '.');
+  if (trimmed === '') return null;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0) return 'invalid';
+  return Math.round(parsed * 100) / 100;
+};
 
 const BACK_LABELS: Record<AppTab, string> = {
   base: 'Wróć do bazy trunków',
+  ratings: 'Wróć do moich ocen',
   ranking: 'Wróć do rankingu',
   groups: 'Wróć do sesji w grupie',
   profile: 'Wróć do profilu',
@@ -169,6 +187,14 @@ function App() {
     null,
   );
   const [editingDrink, setEditingDrink] = useState<DrinkRecord | null>(null);
+  const [mergeTarget, setMergeTarget] = useState<{
+    drinkA: DrinkRecord;
+    drinkB: DrinkRecord | null;
+  } | null>(null);
+  const [bannerEditingPrice, setBannerEditingPrice] = useState(false);
+  const [bannerPriceDraft, setBannerPriceDraft] = useState('');
+  const [bannerSavingPrice, setBannerSavingPrice] = useState(false);
+  const [bannerPriceError, setBannerPriceError] = useState<string | null>(null);
   const [deletingDrinkId, setDeletingDrinkId] = useState<string | null>(null);
   const [drinkActionError, setDrinkActionError] = useState<string | null>(null);
   const [savingRating, setSavingRating] = useState(false);
@@ -802,10 +828,94 @@ function App() {
         item.drink_id === updated.id ? { ...item, drink: updated } : item,
       ),
     );
+    setSelectedDrinkCache((prev) => (prev?.id === updated.id ? updated : prev));
     setRatingsRefreshKey((prev) => prev + 1);
     setAddModalOpen(false);
     setEditingDrink(null);
     showNotice(`Zaktualizowano trunek „${formatDrinkLabel(updated)}”.`);
+  };
+
+  const handleQuickUpdateDrinkPrice = useCallback(
+    async (drinkId: string, price: number | null) => {
+      const updated = await updateDrinkPrice(drinkId, price);
+      setDrinks((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+      setBarItems((prev) =>
+        prev.map((item) =>
+          item.drink_id === updated.id ? { ...item, drink: updated } : item,
+        ),
+      );
+      setSelectedDrinkCache((prev) => (prev?.id === updated.id ? updated : prev));
+      setRatingsRefreshKey((prev) => prev + 1);
+      showNotice(
+        updated.price !== null
+          ? `Zapisano cenę ${updated.price.toLocaleString('pl-PL', {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })} zł dla „${formatDrinkLabel(updated)}”.`
+          : `Usunięto cenę dla „${formatDrinkLabel(updated)}”.`,
+      );
+    },
+    [showNotice],
+  );
+
+  const handleOpenBannerPriceEdit = () => {
+    if (!selectedDrink) return;
+    setBannerPriceError(null);
+    setBannerPriceDraft(
+      selectedDrink.price !== null ? String(selectedDrink.price) : '',
+    );
+    setBannerEditingPrice(true);
+  };
+
+  const handleSaveBannerPrice = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedDrink || bannerSavingPrice) return;
+    setBannerPriceError(null);
+    const parsed = parseBannerPrice(bannerPriceDraft);
+    if (parsed === 'invalid') {
+      setBannerPriceError('Podaj poprawną cenę (≥ 0).');
+      return;
+    }
+    setBannerSavingPrice(true);
+    try {
+      await handleQuickUpdateDrinkPrice(selectedDrink.id, parsed);
+      setBannerEditingPrice(false);
+      setBannerPriceDraft('');
+    } catch (err) {
+      setBannerPriceError(
+        err instanceof Error ? err.message : 'Nie udało się zapisać ceny.',
+      );
+    } finally {
+      setBannerSavingPrice(false);
+    }
+  };
+
+  const handleDrinksMerged = (mergedDrink: DrinkRecord, deletedId: string) => {
+    setDrinks((prev) =>
+      prev
+        .filter((d) => d.id !== deletedId)
+        .map((d) => (d.id === mergedDrink.id ? mergedDrink : d)),
+    );
+    setBarItems((prev) =>
+      prev
+        .filter((item) => item.drink_id !== deletedId)
+        .map((item) =>
+          item.drink_id === mergedDrink.id ? { ...item, drink: mergedDrink } : item,
+        ),
+    );
+    setSelectedDrinkCache((prev) =>
+      prev?.id === mergedDrink.id
+        ? mergedDrink
+        : prev?.id === deletedId
+          ? mergedDrink
+          : prev,
+    );
+    setMergeTarget(null);
+    setAddModalOpen(false);
+    setEditingDrink(null);
+    setRatingsRefreshKey((prev) => prev + 1);
+    setDrinksReloadKey((prev) => prev + 1);
+    showNotice(`Scalono duplikat w „${formatDrinkLabel(mergedDrink)}”.`);
   };
 
   const handleDeleteDrink = async (drink: DrinkRecord) => {
@@ -942,20 +1052,28 @@ function App() {
           <div className="app-user">
             <button
               type="button"
-              className="app-user__name"
-              title="Przejdź do profilu"
+              className={`app-user__name${
+                route.tab === 'profile' ? ' is-active' : ''
+              }`}
+              title="Otwórz profil użytkownika"
+              aria-current={route.tab === 'profile' ? 'page' : undefined}
               onClick={() => handleSelectTab('profile')}
             >
-              {username || 'Profil'}
+              <UserIcon size={15} className="app-user__icon" aria-hidden="true" />
+              <span className="app-user__label">{username || 'Profil'}</span>
             </button>
             <button
               type="button"
               className="app-logout"
               onClick={handleSignOut}
               disabled={signingOut}
+              aria-label="Wyloguj"
+              title="Wyloguj"
             >
               <LogOut size={16} aria-hidden="true" />
-              <span>{signingOut ? 'Wylogowywanie…' : 'Wyloguj'}</span>
+              <span className="app-logout__label">
+                {signingOut ? 'Wylogowywanie…' : 'Wyloguj'}
+              </span>
             </button>
           </div>
         </div>
@@ -1023,60 +1141,135 @@ function App() {
             </div>
 
             <section className="drink-banner" aria-label="Oceniany trunek">
-              <div className="drink-banner__top">
-                <p className="drink-banner__eyebrow">
-                  {getCategoryLabel(selectedDrink.category)}
-                  {selectedDrink.style ? ` · ${selectedDrink.style}` : ''}
-                  {selectedDrink.country ? ` · ${selectedDrink.country}` : ''}
-                </p>
-                {(editingRating || existingSoloRating) && (
-                  <span className="drink-banner__session">Edycja oceny</span>
-                )}
-                {ratingSessionContext && (
-                  <span className="drink-banner__session">
-                    Sesja: {ratingSessionContext.groupName}
-                    {ratingSessionContext.sessionTitle
-                      ? ` · ${ratingSessionContext.sessionTitle}`
-                      : ''}
-                  </span>
-                )}
-              </div>
-              <h1 className="drink-banner__title">
-                {formatDrinkLabel(selectedDrink)}
-              </h1>
-              {(selectedDrink.serving ||
-                selectedDrink.abv !== null ||
-                selectedDrink.price !== null) && (
-                <ul className="drink-banner__meta">
-                  {selectedDrink.serving && (
-                    <li>
-                      Podanie: <strong>{selectedDrink.serving}</strong>
-                    </li>
-                  )}
+              <div className="drink-banner__layout">
+                <div className="drink-banner__main">
+                  <div className="drink-banner__top">
+                    <p className="drink-banner__eyebrow">
+                      {getCategoryLabel(selectedDrink.category)}
+                      {selectedDrink.style ? ` · ${selectedDrink.style}` : ''}
+                      {selectedDrink.category.toLowerCase() === 'whisky'
+                        ? (() => {
+                            const wAge = resolveWhiskyAge(selectedDrink);
+                            return wAge !== null ? ` · ${wAge} YO` : ' · NAS';
+                          })()
+                        : ''}
+                      {selectedDrink.country ? ` · ${selectedDrink.country}` : ''}
+                    </p>
+                    {(editingRating || existingSoloRating) && (
+                      <span className="drink-banner__session">Edycja oceny</span>
+                    )}
+                    {ratingSessionContext && (
+                      <span className="drink-banner__session">
+                        Sesja: {ratingSessionContext.groupName}
+                        {ratingSessionContext.sessionTitle
+                          ? ` · ${ratingSessionContext.sessionTitle}`
+                          : ''}
+                      </span>
+                    )}
+                  </div>
+                  <h1 className="drink-banner__title">
+                    {formatDrinkLabel(selectedDrink)}
+                  </h1>
                   {selectedDrink.abv !== null && (
-                    <li>
-                      ABV:{' '}
-                      <strong>
-                        {selectedDrink.abv.toLocaleString('pl-PL', {
-                          maximumFractionDigits: 2,
-                        })}
-                        %
-                      </strong>
-                    </li>
+                    <ul className="drink-banner__meta">
+                      <li>
+                        ABV:{' '}
+                        <strong>
+                          {selectedDrink.abv.toLocaleString('pl-PL', {
+                            maximumFractionDigits: 2,
+                          })}
+                          %
+                        </strong>
+                      </li>
+                    </ul>
                   )}
-                  {selectedDrink.price !== null && (
-                    <li>
-                      Cena:{' '}
-                      <strong>
-                        {selectedDrink.price.toLocaleString('pl-PL', {
-                          maximumFractionDigits: 2,
-                        })}{' '}
-                        zł
-                      </strong>
-                    </li>
+                </div>
+
+                {/* Blok ceny w stylu Whiskybase po prawej stronie nagłówka */}
+                <div className="drink-banner__price-box">
+                  {bannerEditingPrice ? (
+                    <form
+                      className="drink-banner__price-form"
+                      onSubmit={(e) => void handleSaveBannerPrice(e)}
+                      noValidate
+                    >
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        step="0.01"
+                        className="drink-banner__price-input"
+                        placeholder="0.00"
+                        aria-label="Cena trunku w zł"
+                        value={bannerPriceDraft}
+                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                          setBannerPriceDraft(e.target.value)
+                        }
+                        disabled={bannerSavingPrice}
+                        autoFocus
+                      />
+                      <div className="drink-banner__price-btns">
+                        <button
+                          type="submit"
+                          className="drink-banner__price-icon drink-banner__price-icon--save"
+                          disabled={bannerSavingPrice}
+                          aria-label="Zapisz cenę"
+                        >
+                          <Check size={14} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className="drink-banner__price-icon"
+                          onClick={() => {
+                            setBannerEditingPrice(false);
+                            setBannerPriceError(null);
+                          }}
+                          disabled={bannerSavingPrice}
+                          aria-label="Anuluj edycję ceny"
+                        >
+                          <X size={14} aria-hidden="true" />
+                        </button>
+                      </div>
+                      {bannerPriceError && (
+                        <span className="drink-banner__price-err" role="alert">
+                          {bannerPriceError}
+                        </span>
+                      )}
+                    </form>
+                  ) : selectedDrink.price !== null ? (
+                    <div className="drink-banner__price-card">
+                      <span className="drink-banner__price-label">Cena</span>
+                      <div className="drink-banner__price-row">
+                        <strong className="drink-banner__price-val">
+                          {selectedDrink.price.toLocaleString('pl-PL', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}{' '}
+                          zł
+                        </strong>
+                        <button
+                          type="button"
+                          className="drink-banner__price-edit"
+                          onClick={handleOpenBannerPriceEdit}
+                          aria-label="Edytuj cenę trunku"
+                          title="Zmień cenę"
+                        >
+                          <Pencil size={13} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="drink-banner__add-price"
+                      onClick={handleOpenBannerPriceEdit}
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                      <span>Dodaj cenę</span>
+                    </button>
                   )}
-                </ul>
-              )}
+                </div>
+              </div>
             </section>
 
             {!editingRating && existingSoloRating && !existingSoloLoading && (
@@ -1139,13 +1332,27 @@ function App() {
             onSelectDrink={handleSelectDrink}
             onEditDrink={handleOpenEditDrink}
             onDeleteDrink={handleDeleteDrink}
+            onQuickUpdatePrice={handleQuickUpdateDrinkPrice}
+            onRequestMergePair={(drinkA, drinkB) =>
+              setMergeTarget({ drinkA, drinkB })
+            }
             onToggleBar={(drink) => void handleToggleBar(drink)}
             onAddClick={() => handleOpenAddDrink()}
             onRetry={handleRetryDrinks}
           />
+        ) : route.tab === 'ratings' ? (
+          <MyRatingsView
+            user={session.user}
+            drinks={drinks}
+            refreshKey={ratingsRefreshKey}
+            isAddDrinkModalOpen={addModalOpen}
+            onSelectDrink={handleSelectDrink}
+            onEditRating={handleEditProfileRating}
+            onRatingsChanged={handleGroupsChanged}
+            onOpenAddDrink={handleOpenAddDrink}
+          />
         ) : route.tab === 'ranking' ? (
           <Leaderboard
-            userId={session.user.id}
             refreshKey={ratingsRefreshKey}
             onSelectDrink={handleSelectDrink}
           />
@@ -1175,9 +1382,7 @@ function App() {
           <ProfileView
             user={session.user}
             refreshKey={ratingsRefreshKey}
-            onSelectDrink={handleSelectDrink}
-            onEditRating={handleEditProfileRating}
-            onRatingsChanged={handleGroupsChanged}
+            onOpenMyRatings={() => handleSelectTab('ratings')}
             onProfileUpdated={(updated) => setUsername(updated.username)}
           />
         ) : (
@@ -1208,9 +1413,24 @@ function App() {
           user={session.user}
           editingDrink={editingDrink}
           defaultCategory={addDrinkDefaultCategory}
+          canMerge={drinks.length > 1}
+          onRequestMerge={(drink) => {
+            setAddModalOpen(false);
+            setMergeTarget({ drinkA: drink, drinkB: null });
+          }}
           onClose={handleCloseDrinkModal}
           onCreated={handleDrinkCreated}
           onUpdated={handleDrinkUpdated}
+        />
+      )}
+
+      {mergeTarget && (
+        <MergeDrinksModal
+          drinkA={mergeTarget.drinkA}
+          drinkB={mergeTarget.drinkB}
+          allDrinks={drinks}
+          onClose={() => setMergeTarget(null)}
+          onMerged={handleDrinksMerged}
         />
       )}
     </div>

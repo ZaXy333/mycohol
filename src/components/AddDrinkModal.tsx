@@ -17,6 +17,7 @@ import {
   WHISKY_REGIONS,
   WHISKY_TYPES,
   formatWhiskyStyle,
+  isScotlandCountry,
   parseWhiskyClassification,
 } from '../utils/whisky';
 import SearchableSelect, { type SearchableOption } from './SearchableSelect';
@@ -108,8 +109,10 @@ const AddDrinkModal = ({
       : '',
   );
   const [whiskyType, setWhiskyType] = useState(() => initialWhisky?.type ?? '');
-  const [whiskyRegion, setWhiskyRegion] = useState(
-    () => initialWhisky?.region ?? '',
+  const [whiskyRegion, setWhiskyRegion] = useState(() =>
+    isScotlandCountry(editingDrink?.country)
+      ? (initialWhisky?.region ?? '')
+      : '',
   );
   const [age, setAge] = useState(() =>
     editingDrink?.age !== null && editingDrink?.age !== undefined
@@ -134,6 +137,14 @@ const AddDrinkModal = ({
 
   const brandMeta = BRAND_META_BY_CATEGORY[category];
   const isNas = age.trim() === '';
+  const isScotland = isScotlandCountry(country);
+
+  const handleCountryChange = (nextCountry: string) => {
+    setCountry(nextCountry);
+    if (!isScotlandCountry(nextCountry)) {
+      setWhiskyRegion('');
+    }
+  };
 
   const whiskyTypeOptions = useMemo(() => {
     const list: string[] = [...WHISKY_TYPES];
@@ -256,7 +267,7 @@ const AddDrinkModal = ({
     try {
       const resolvedStyle =
         category === 'whisky'
-          ? formatWhiskyStyle(whiskyType, whiskyRegion)
+          ? formatWhiskyStyle(whiskyType, isScotland ? whiskyRegion : '')
           : style;
 
       const payload = {
@@ -397,83 +408,27 @@ const AddDrinkModal = ({
             </div>
 
             {category === 'whisky' ? (
-              <>
-                <div className="adm-field">
-                  <label htmlFor={`${baseId}-wtype`} className="adm-label">
-                    Typ whisky
-                  </label>
-                  <select
-                    id={`${baseId}-wtype`}
-                    className="adm-input"
-                    value={whiskyType}
-                    onChange={(e: ChangeEvent<HTMLSelectElement>) =>
-                      setWhiskyType(e.target.value)
-                    }
-                    disabled={saving}
-                  >
-                    <option value="">— wybierz typ —</option>
-                    {whiskyTypeOptions.map((item) => (
-                      <option key={item} value={item}>
-                        {item}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="adm-field">
-                  <label htmlFor={`${baseId}-wregion`} className="adm-label">
-                    Region
-                  </label>
-                  <select
-                    id={`${baseId}-wregion`}
-                    className="adm-input"
-                    value={whiskyRegion}
-                    onChange={(e: ChangeEvent<HTMLSelectElement>) =>
-                      setWhiskyRegion(e.target.value)
-                    }
-                    disabled={saving}
-                  >
-                    <option value="">— brak / inny —</option>
-                    {whiskyRegionOptions.map((item) => (
-                      <option key={item} value={item}>
-                        {item}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="adm-field adm-field--full">
-                  <label htmlFor={`${baseId}-age`} className="adm-label">
-                    Wiek (lata)
-                  </label>
-                  <div className="adm-age-row">
-                    <input
-                      id={`${baseId}-age`}
-                      type="number"
-                      inputMode="numeric"
-                      min={1}
-                      max={100}
-                      step={1}
-                      className="adm-input adm-age-input"
-                      placeholder="np. 12"
-                      value={age}
-                      onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                        setAge(e.target.value)
-                      }
-                      disabled={saving}
-                    />
-                    <button
-                      type="button"
-                      className={`adm-nas-btn${isNas ? ' is-active' : ''}`}
-                      aria-pressed={isNas}
-                      onClick={() => setAge('')}
-                      disabled={saving}
-                    >
-                      Nie podano / NAS
-                    </button>
-                  </div>
-                </div>
-              </>
+              <div className="adm-field">
+                <label htmlFor={`${baseId}-wtype`} className="adm-label">
+                  Typ whisky
+                </label>
+                <select
+                  id={`${baseId}-wtype`}
+                  className="adm-input"
+                  value={whiskyType}
+                  onChange={(e: ChangeEvent<HTMLSelectElement>) =>
+                    setWhiskyType(e.target.value)
+                  }
+                  disabled={saving}
+                >
+                  <option value="">— wybierz typ —</option>
+                  {whiskyTypeOptions.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+              </div>
             ) : (
               <div className="adm-field">
                 <label htmlFor={`${baseId}-style`} className="adm-label">
@@ -503,7 +458,7 @@ const AddDrinkModal = ({
               <SearchableSelect
                 id={`${baseId}-country`}
                 value={country}
-                onChange={setCountry}
+                onChange={handleCountryChange}
                 options={countryOptions}
                 placeholder={
                   category === 'whisky'
@@ -516,7 +471,65 @@ const AddDrinkModal = ({
               />
             </div>
 
-            <div className="adm-field adm-field--pair">
+            {category === 'whisky' && isScotland && (
+              <div className="adm-field adm-field--full">
+                <label htmlFor={`${baseId}-wregion`} className="adm-label">
+                  Region
+                </label>
+                <select
+                  id={`${baseId}-wregion`}
+                  className="adm-input"
+                  value={whiskyRegion}
+                  onChange={(e: ChangeEvent<HTMLSelectElement>) =>
+                    setWhiskyRegion(e.target.value)
+                  }
+                  disabled={saving}
+                >
+                  <option value="">— brak / inny —</option>
+                  {whiskyRegionOptions.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {category === 'whisky' && (
+              <div className="adm-field adm-field--full">
+                <label htmlFor={`${baseId}-age`} className="adm-label">
+                  Wiek (lata)
+                </label>
+                <div className="adm-age-row">
+                  <input
+                    id={`${baseId}-age`}
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={100}
+                    step={1}
+                    className="adm-input adm-age-input"
+                    placeholder="np. 12"
+                    value={age}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                      setAge(e.target.value)
+                    }
+                    disabled={saving}
+                  />
+                  <button
+                    type="button"
+                    className={`adm-nas-btn${isNas ? ' is-active' : ''}`}
+                    aria-pressed={isNas}
+                    onClick={() => setAge('')}
+                    disabled={saving}
+                  >
+                    Nie podano / NAS
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="adm-field adm-field--pair adm-field--full">
               <div className="adm-field">
                 <label htmlFor={`${baseId}-price`} className="adm-label">
                   Cena (PLN)

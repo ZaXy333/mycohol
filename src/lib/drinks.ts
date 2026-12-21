@@ -183,7 +183,7 @@ export const updateDrink = async (
   input: NewDrinkInput,
   user?: User,
 ): Promise<DrinkRecord> => {
-  const userId = await resolveDrinkUserId(user);
+  await resolveDrinkUserId(user);
   const category = input.category.trim();
 
   const payload = {
@@ -202,7 +202,6 @@ export const updateDrink = async (
     .from('drinks')
     .update(payload)
     .eq('id', drinkId)
-    .eq('created_by', userId)
     .select(DRINK_COLUMNS)
     .maybeSingle();
 
@@ -518,13 +517,12 @@ export const mergeDrinks = async (
 };
 
 export const deleteDrink = async (drinkId: string, user?: User): Promise<void> => {
-  const userId = await resolveDrinkUserId(user);
+  await resolveDrinkUserId(user);
 
   const { data, error } = await supabase
     .from('drinks')
     .delete()
     .eq('id', drinkId)
-    .eq('created_by', userId)
     .select('id');
 
   if (error) {

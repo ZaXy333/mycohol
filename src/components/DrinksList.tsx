@@ -29,6 +29,8 @@ import {
 import { detectDuplicatePairs } from '../utils/duplicates';
 import {
   WHISKY_AGE_OPTIONS,
+  WHISKY_TYPES,
+  isScotlandCountry,
   matchesWhiskyAge,
   parseWhiskyClassification,
   resolveWhiskyAge,
@@ -37,6 +39,8 @@ import {
 import ConfirmModal from './ConfirmModal';
 import MultiSelectFilter from './MultiSelectFilter';
 import '../styles/DrinksList.css';
+
+const ADMIN_ID = '40c8ec4e-946e-488f-b3e7-0f1819d33ea1';
 
 type SelectableCategory = Exclude<DrinkCategoryFilter, 'all'>;
 
@@ -299,18 +303,15 @@ const DrinksList = ({
         if (style) set.add(style);
       }
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'pl-PL'));
-  }, [drinksInCategory, whiskyInfoById]);
-
-  const availableRegions = useMemo(() => {
-    if (!hasWhiskySelected) return [];
-    const set = new Set<string>();
-    for (const d of drinksInCategory) {
-      const region = whiskyInfoById.get(d.id)?.region;
-      if (region) set.add(region);
+    if (isWhiskyOnly) {
+      const ordered: string[] = [...WHISKY_TYPES];
+      const extras = Array.from(set)
+        .filter((item) => !ordered.includes(item))
+        .sort((a, b) => a.localeCompare(b, 'pl-PL'));
+      return [...ordered, ...extras];
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'pl-PL'));
-  }, [drinksInCategory, hasWhiskySelected, whiskyInfoById]);
+  }, [drinksInCategory, isWhiskyOnly, whiskyInfoById]);
 
   const availableCountries = useMemo(() => {
     const set = new Set<string>();
@@ -321,6 +322,37 @@ const DrinksList = ({
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'pl-PL'));
   }, [drinksInCategory]);
 
+  const effectiveCountries = useMemo(
+    () => selectedCountries.filter((c) => availableCountries.includes(c)),
+    [selectedCountries, availableCountries],
+  );
+
+  const handleCountriesChange = (nextCountries: string[]) => {
+    setSelectedCountries(nextCountries);
+    if (
+      nextCountries.length > 0 &&
+      !nextCountries.some(isScotlandCountry)
+    ) {
+      setSelectedRegions([]);
+    }
+  };
+
+  const canShowRegions =
+    hasWhiskySelected &&
+    (effectiveCountries.length === 0 ||
+      effectiveCountries.some(isScotlandCountry));
+
+  const availableRegions = useMemo(() => {
+    if (!canShowRegions) return [];
+    const set = new Set<string>();
+    for (const d of drinksInCategory) {
+      if (d.country?.trim() && !isScotlandCountry(d.country)) continue;
+      const region = whiskyInfoById.get(d.id)?.region;
+      if (region) set.add(region);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'pl-PL'));
+  }, [drinksInCategory, canShowRegions, whiskyInfoById]);
+
   const effectiveStyles = useMemo(
     () => selectedStyles.filter((s) => availableStyles.includes(s)),
     [selectedStyles, availableStyles],
@@ -328,10 +360,6 @@ const DrinksList = ({
   const effectiveRegions = useMemo(
     () => selectedRegions.filter((r) => availableRegions.includes(r)),
     [selectedRegions, availableRegions],
-  );
-  const effectiveCountries = useMemo(
-    () => selectedCountries.filter((c) => availableCountries.includes(c)),
-    [selectedCountries, availableCountries],
   );
   const effectiveAges = useMemo(
     () => (hasWhiskySelected ? selectedAges : []),
@@ -657,18 +685,6 @@ const DrinksList = ({
             </div>
           )}
 
-          {hasWhiskySelected && availableRegions.length > 0 && (
-            <div className="dl-adv-field">
-              <MultiSelectFilter
-                label="Region"
-                emptyLabel="Region: Wszystkie"
-                options={availableRegions.map((r) => ({ value: r, label: r }))}
-                selected={effectiveRegions}
-                onChange={setSelectedRegions}
-              />
-            </div>
-          )}
-
           {availableCountries.length > 0 && (
             <div className="dl-adv-field">
               <MultiSelectFilter
@@ -676,7 +692,19 @@ const DrinksList = ({
                 emptyLabel="Pochodzenie: Wszystkie"
                 options={availableCountries.map((c) => ({ value: c, label: c }))}
                 selected={effectiveCountries}
-                onChange={setSelectedCountries}
+                onChange={handleCountriesChange}
+              />
+            </div>
+          )}
+
+          {canShowRegions && availableRegions.length > 0 && (
+            <div className="dl-adv-field">
+              <MultiSelectFilter
+                label="Region"
+                emptyLabel="Region: Wszystkie"
+                options={availableRegions.map((r) => ({ value: r, label: r }))}
+                selected={effectiveRegions}
+                onChange={setSelectedRegions}
               />
             </div>
           )}
@@ -753,7 +781,10 @@ const DrinksList = ({
             const barStatus = barStatusByDrink.get(drink.id) ?? null;
             const inBar = barStatus !== null;
             const isPending = barPendingIds.has(drink.id);
-            const isOwner = drink.created_by === currentUserId;
+            const canEditDrink =
+              drink.created_by === currentUserId ||
+              !drink.created_by ||
+              currentUserId === ADMIN_ID;
             const isDeleting = deletingDrinkId === drink.id;
             const isWhisky = drink.category.toLowerCase() === 'whisky';
             const whiskyInfo = whiskyInfoById.get(drink.id);
@@ -914,7 +945,7 @@ const DrinksList = ({
                     </div>
                   </div>
 
-                  {isOwner && (
+                  {canEditDrink && (
                     <div className="dl-card__owner-bar">
                       <button
                         type="button"

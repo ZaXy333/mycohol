@@ -6,26 +6,32 @@
 
 export const WHISKY_TYPES = [
   'Single Malt',
-  'Blended',
   'Blended Malt',
+  'Blended',
+  'Single Grain',
+  'Single Pot Still',
+  'Single Barrel',
+  'Cask Strength',
   'Bourbon',
   'Rye',
   'Tennessee',
-  'Single Pot Still',
-  'Single Grain',
-  'Corn Whiskey',
+  'Corn / Wheat',
+  'Flavoured / Liqueur',
 ] as const;
 
 export const WHISKY_REGIONS = [
-  'Islay',
-  'Speyside',
   'Highlands',
+  'Speyside',
+  'Islay',
   'Lowlands',
   'Campbeltown',
   'Islands',
-  'Kentucky',
-  'Tennessee',
 ] as const;
+
+export const isScotlandCountry = (country?: string | null): boolean => {
+  const normalized = (country ?? '').trim().toLowerCase();
+  return normalized === 'szkocja' || normalized === 'scotland';
+};
 
 export type WhiskyAgeFilter = 'all' | 'nas' | 'up_to_10' | '12_15' | '16+';
 
@@ -40,7 +46,7 @@ export const WHISKY_AGE_OPTIONS: ReadonlyArray<{ value: WhiskyAgeFilter; label: 
 export interface WhiskyClassification {
   /** Wydzielony typ whisky (bez nazwy regionu), np. "Single Malt", "Bourbon". */
   type: string | null;
-  /** Wydzielony region, np. "Islay", "Speyside", "Highlands", "Kentucky". */
+  /** Wydzielony region szkockiej whisky, np. "Islay", "Speyside", "Highlands". */
   region: string | null;
   /** Wykryty wiek w latach lub null dla NAS. */
   age: number | null;
@@ -144,33 +150,6 @@ const REGION_RULES: readonly PatternRule[] = [
       'fettercairn',
     ],
   },
-  {
-    label: 'Tennessee',
-    patterns: ['tennessee', 'jack daniel', 'george dickel', 'uncle nearest'],
-  },
-  {
-    label: 'Kentucky',
-    patterns: [
-      'kentucky',
-      'jim beam',
-      'maker',
-      'wild turkey',
-      'bulleit',
-      'woodford',
-      'four roses',
-      'buffalo trace',
-      'knob creek',
-      'elijah craig',
-      'eagle rare',
-      'blanton',
-      'evan williams',
-      'heaven hill',
-      'old forester',
-      'booker',
-      'basil hayden',
-      'weller',
-    ],
-  },
 ];
 
 const TYPE_RULES: readonly PatternRule[] = [
@@ -178,10 +157,19 @@ const TYPE_RULES: readonly PatternRule[] = [
   { label: 'Blended Malt', patterns: ['blended malt', 'vatted malt', 'pure malt'] },
   { label: 'Single Malt', patterns: ['single malt'] },
   { label: 'Single Grain', patterns: ['single grain'] },
+  { label: 'Single Barrel', patterns: ['single barrel'] },
+  { label: 'Cask Strength', patterns: ['cask strength', 'barrel proof', 'barrel strength'] },
   { label: 'Tennessee', patterns: ['tennessee'] },
   { label: 'Bourbon', patterns: ['bourbon'] },
   { label: 'Rye', patterns: ['rye', 'żytn', 'zytn'] },
-  { label: 'Corn Whiskey', patterns: ['corn whiskey', 'corn whisky'] },
+  {
+    label: 'Corn / Wheat',
+    patterns: ['corn / wheat', 'corn whiskey', 'corn whisky', 'wheat whiskey', 'wheat whisky'],
+  },
+  {
+    label: 'Flavoured / Liqueur',
+    patterns: ['flavoured / liqueur', 'flavoured', 'flavored', 'liqueur', 'likier'],
+  },
   { label: 'Blended', patterns: ['blended', 'blend'] },
 ];
 
@@ -195,7 +183,6 @@ const REGION_ONLY_TOKENS = new Set([
   'campbeltown',
   'islands',
   'kentucky',
-  'tennessee',
 ]);
 
 const matchesRule = (text: string, rule: PatternRule): boolean =>
@@ -272,19 +259,25 @@ export const parseWhiskyClassification = (drink: {
     .join(' ')
     .toLowerCase();
 
-  // 1. Region: najpierw z pola `style`, potem z marki/nazwy destylarni
+  const countryTrimmed = drink.country?.trim() ?? '';
+  const allowScottishRegion =
+    countryTrimmed === '' || isScotlandCountry(countryTrimmed);
+
+  // 1. Region (wyłącznie dla Szkocji): najpierw z pola `style`, potem z marki/nazwy destylarni
   let region: string | null = null;
-  for (const rule of REGION_RULES) {
-    if (matchesRule(styleLower, rule)) {
-      region = rule.label;
-      break;
-    }
-  }
-  if (!region) {
+  if (allowScottishRegion) {
     for (const rule of REGION_RULES) {
-      if (matchesRule(fullText, rule)) {
+      if (matchesRule(styleLower, rule)) {
         region = rule.label;
         break;
+      }
+    }
+    if (!region) {
+      for (const rule of REGION_RULES) {
+        if (matchesRule(fullText, rule)) {
+          region = rule.label;
+          break;
+        }
       }
     }
   }
